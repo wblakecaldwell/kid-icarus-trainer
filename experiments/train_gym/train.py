@@ -231,8 +231,14 @@ def main():
             widen(model, PPO.load(start, device=config["device"]))
             print("carrying on from", start, "widened for the enemy list", flush=True)
         else:
-            model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": lr_start})
-            print("carrying on from", start, flush=True)
+            saved = PPO.load(start, device=config["device"])
+            if saved.n_steps != ppo_kwargs["n_steps"] or saved.batch_size != ppo_kwargs["batch_size"] or saved.gamma != ppo_kwargs["gamma"] or saved.ent_coef != ppo_kwargs["ent_coef"]:
+                model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)
+                model.policy.load_state_dict(saved.policy.state_dict())
+                print("carrying on from", start, f"(rebuilt PPO for new hyperparams: n_steps={ppo_kwargs['n_steps']}, lr={lr_start})", flush=True)
+            else:
+                model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": lr_start})
+                print("carrying on from", start, flush=True)
         model.set_random_seed(config["seed"])
     else:
         model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)

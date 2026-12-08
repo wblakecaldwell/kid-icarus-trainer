@@ -109,6 +109,7 @@ pools:
   - 042-real_stage
   - 043-v2_bc_init
   - 044-v2_ppo
+  - 045-v2_composite
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -225,6 +226,7 @@ pools:
   - 042-real_stage
   - 043-v2_bc_init
   - 044-v2_ppo
+  - 045-v2_composite
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -264,6 +266,7 @@ pools:
   - 042-real_stage
   - 043-v2_bc_init
   - 044-v2_ppo
+  - 045-v2_composite
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -302,6 +305,7 @@ pools:
   - 042-real_stage
   - 043-v2_bc_init
   - 044-v2_ppo
+  - 045-v2_composite
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -339,6 +343,7 @@ pools:
   - 042-real_stage
   - 043-v2_bc_init
   - 044-v2_ppo
+  - 045-v2_composite
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -347,3 +352,12 @@ pools:
     - 1300
     - 80
   used_by: null
+- name: composite-1
+  made: '2026-12-08'
+  for: training
+  seeds:
+    composite:
+    - 0
+    - 240
+  used_by:
+  - 045-v2_composite

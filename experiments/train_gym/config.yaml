@@ -79,6 +79,7 @@ kinds:
   low-cave: 0                # caves with a roof right over his head along a walk (log run 87); pool low-caves-1
   chute: 0                   # a narrow shaft with thin ledges on alternate sides (log run 91); pool chutes-1
   up-through: 0              # roofs right over his head; the way up is straight up through a thin stretch (log run 94); pool up-throughs-1
+  composite: 0               # multi-mechanic 3-screen climbs blending open thin-floor chains, caves, shafts, and jumps
 
 starts:
   true_start_share: 0.5     # share of attempts that begin where the level begins; the rest begin on a later floor
