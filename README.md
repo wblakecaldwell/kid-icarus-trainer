@@ -2,6 +2,20 @@
 
 Training a local PyTorch reinforcement learning policy to play NES *Kid Icarus* with genuine, reactive skill — **zero memorization, zero glitches, 0% real stages in training**.
 
+![Blind Stage 1 gameplay alongside the agent's live structured world view](docs/images/readme-hero-stage1-vision.png)
+
+*A Pure-Gym policy (`034@30`, trained with 0% real-stage exposure) climbing blind Stage 1 alongside its centered 18×16 structured world map and scalar telemetry.*
+
+## Current Status
+
+- **Latest milestone:** [M01 — Architecture v2, Side-Room Parity & BC Warm-Start](MILESTONES.md#m01--architecture-v2-side-room-parity--bc-warm-start-2026-12-07) (2026-12-07)
+- **Current Pure-Gym best (blind zero-shot, `seed=100`):**
+  - **Stage 1:** `034@30` — median **1,115 px** / max **2,433 px** (noisy median `900 px`, `0/50` clears in 50-run suite; `7` clears/hr historically)
+  - **Stage 2:** `041@210` — median **858 px** / max **1,062 px** (noisy median `685–763 px`, `0/50` clears)
+  - **Held-out Gym (`test-1`):** `041@210` — **261/308** without enemies, **234/308** with enemies, **32/50** random-HP nose rooms
+- **Active focus:** Running `044-v2_ppo` — first Pure-Gym PPO run on the new 525K-param `MapExtractorV2` + `obs_version: 2`, warm-started from `043-v2_bc_init`.
+- **Latest YouTube video:** Pending (see [MILESTONES.md](MILESTONES.md) for all releases and [STATUS.md](STATUS.md) for live diagnostics).
+
 ## Core Principle: Pure Gym + Blind Evaluation
 
 - **Training (`0%` real stages):** The agent trains exclusively on procedurally generated, provably beatable NES levels written directly into emulator RAM (`experiments/fake_levels/`, `experiments/train_gym/`). `tests/test_real_stage.py` enforces `real_stage.share == 0.0`.
@@ -9,14 +23,30 @@ Training a local PyTorch reinforcement learning policy to play NES *Kid Icarus* 
 - **100% local Apple Silicon compute:** Runs Stable-Retro (FCEUmm) in parallel on CPU feeding PyTorch (`mps`) on Mac. No cloud GPUs.
 - **ROM excluded:** Supply your own legally obtained NES ROM and place it as `Kid Icarus.nes` in the parent directory beside `repo/`. No ROMs, savestates, or game assets are committed.
 
+![Six procedurally generated Pure Gym training level kinds](docs/images/readme-pure-gym-levels.png)
+
+*Six procedural gym level templates (`long-jumps`, `thin-floors`, `cave`, `low-cave`, `chute`, `up-through`) generated directly in NES RAM. Every training level is verified beatable without taking damage before entering a pool.*
+
+## What the Model Sees (`obs_version: 2` & `MapExtractorV2`)
+
+Instead of learning directly from raw NES pixels, the policy reads a compact, stage-agnostic representation directly from emulator memory:
+
+- **10-channel centered 18×16 world grid** (horizontally wrapped like the NES stage): solid blocks, thin crouch-drop floors, doors, visited trail, off-screen mask, hostile enemy presence/velocity (`vx`, `vy`), hearts, and Pit's active arrows — with zero Stage-1 sprite ID hardcoding so unseen Stage 2+ enemies generalize automatically.
+- **10 live hardware body scalars:** sub-tile offset (`x`, `y`), exact velocity (`vx`, `vy`), screen-bottom clearance, health, facing direction, grounded/airborne flag, post-hit invincibility frames, and side-room indicator.
+- **Permutation-invariant entity set (`12 × 7`):** processed by a shared per-entity DeepSets MLP with masked max/mean pooling alongside a compact residual wrap-conv backbone (**525K total parameters**, ~2.2 MB checkpoints) and a clean 19-action discrete control space.
+
+![Structured obs_version 2 world grid and live body telemetry](docs/images/readme-model-vision-v2.png)
+
+*Live `obs_version: 2` observation during a blind Stage 1 climb: Pit's centered 18×16 world grid, visited trail, enemy markers, and 10 hardware body telemetry bars.*
+
 ## Repository Layout
 
 - `src/` — Tested foundation: deterministic Stable-Retro wrapper (`emulator.py`), byte-identical replay verifier (`replay.py`), RAM state reader (`state.py`), audio/video watch window (`watch.py`), and hardware constants loader (`constants.py`).
 - `rules/constants.yaml` — Verified NES memory addresses, ROM/core hashes, and replay/watch constants read by `src/`.
-- `tests/` — Foundation correctness, Pure Gym anti-leakage, replay fingerprint pins, `src/` isolation, ledger schema validation, and backwards-compatibility tests for historical checkpoints.
-- `experiments/` — Procedural level maker (`fake_levels/`), map & enemy encoders (`train_screen/`), PPO gym trainer (`train_gym/`), unified benchmark & failure diagnostics (`bench.py`), on-demand / head-to-head video renderer (`render_video.py`), and append-only experiment ledger (`ledger.jsonl`).
-- `wiki/` & `docs/` — NES hardware/ROM reverse-engineering references (`01-EM`, `08-KI`, `10-EW`, `enemy-tables-guide.md`) and experiment history (`docs/history.md`).
-- `STATUS.md` — Living dashboard (current champion, leaderboard, active blockers, next step).
+- `tests/` — Foundation correctness, Pure Gym anti-leakage, replay fingerprint pins, `src/` isolation, observation parity, ledger schema validation, and backwards-compatibility tests for historical checkpoints.
+- `experiments/` — Procedural level maker (`fake_levels/`), map & enemy encoders (`train_screen/`), PPO gym trainer & BC warm-start (`train_gym/`), unified benchmark & failure diagnostics (`bench.py`), on-demand / head-to-head video renderer (`render_video.py`), and append-only experiment ledger (`ledger.jsonl`).
+- `wiki/` & `docs/` — NES hardware/ROM reverse-engineering references (`01-EM`, `08-KI`, `10-EW`), experiment history (`docs/history.md`), and README diagrams (`docs/images/`).
+- `MILESTONES.md` & `STATUS.md` — Public milestone log (with YouTube links) and live training dashboard.
 
 ## Quick Commands (run from `repo/`)
 
