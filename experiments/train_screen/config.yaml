@@ -1,0 +1,61 @@
+# Settings for training a player that sees the screen, on stages 1 and 2.
+# Experiment settings for screen-based Stage 1/2 evaluation and legacy runs:
+# no speed reward, remaining health rewarded on clear, optional harp bonus.
+
+seed: 0
+workers: 14                 # game processes feeding one learner (D-001); a few cores are left free
+device: mps                 # the Mac's graphics chip; "cpu" also works
+frames_per_step: 4          # the player chooses buttons once every 4 frames
+buttons: eight              # "eight": the first set of eight combinations. "full": every combination the controller allows, 36
+frames_seen: 3              # how many recent pictures the player is shown, so it can see movement
+
+# What the pictures look like. "centred" keeps Pit at the same spot, in colour,
+# with the stage rolled round him as it wraps.
+# "plain" is the earlier view: the game's picture as it is, in grey.
+# "two" is two pictures centred on Pit: a near view
+# at full size and in colour, 112 wide by 128 tall, and a far view of the whole
+# screen at quarter size and in grey, 64 wide by 72 tall, with a layer marking
+# the blocks he has stood on this attempt (D-020). "shrink" is ignored by "two".
+view:
+  style: two
+  shrink: 2                 # for "centred": 1 is full size, 2 is half size
+  start_door: solid         # map view only: the door Pit starts beside on the real stage 1 is shown as a wall
+                            # closed start door on Stage 1 renders as solid wall.
+                            # Runs before 021 omit start_door and see it as a door.
+stall_step_limit: 600       # the attempt ends, with no penalty, after 40 seconds of game time with no new height
+episode_step_limit: 9000    # ten minutes of game time
+
+reward:
+  per_pixel_of_new_height: 0.05   # for the player himself getting higher than his best of this attempt
+  largest_real_height_step: 40    # a bigger change in one step is a doorway; height pays nothing until he is back
+  stage_cleared: 25.0             # at 1 health; rises evenly to double this at full health
+  full_health: 7
+  per_health_point_lost: -1.0
+  per_health_point_gained: 1.0     # the same size as a point lost, so getting hurt to heal again earns nothing
+  death: -3.0
+  dropped_through_floor: 0.0      # penalty for crouching through a thin floor; e.g. -0.5
+  per_choice_with_crouch: 0.0     # small penalty per step with crouch held; e.g. -0.002
+  cut_off: 0.0                    # penalty for stalling 40s with no new height
+  per_new_block_stood_on: 0.1     # bonus for standing in an unvisited 16px block
+  block_pixels: 16
+  per_new_platform: 0.0           # bonus for landing on an unvisited platform; e.g. 1.0
+  new_platform_reach: 24          # paid only if it is no more than this far below the highest he has been
+  harp_touched: 5.0               # bonus for collecting the harp (~790 px up stage 1)
+  per_hammer_collected: 0.5       # for each hammer picked up; the harp turns enemies into them
+
+starts:
+  bank: experiments/train_screen/runs/bank.pkl   # made by make_bank.py; snapshots hold game content, so git ignores runs/
+  stage_start_share: 0.15         # share of attempts that begin at the very start of stage 1
+  practice_share: 0.0             # share of bank starts taken from the stretches below, for extra practice
+  practice_bands: []              # each is [stage, lowest, highest], in pixels above the stage's start
+  random_health_share: 0.7        # share of bank starts given a random health from 1 to full (a drill, D-011)
+
+ppo:
+  learning_rate: 0.00025
+  n_steps: 256
+  batch_size: 896
+  n_epochs: 4
+  gamma: 0.995
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.01

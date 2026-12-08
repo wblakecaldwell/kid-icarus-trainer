@@ -1,0 +1,546 @@
+"""The gym as a training environment: every attempt is at a made-up level (D-026).
+
+Each attempt it picks a kind of level, a proven level of that kind, and a
+start; writes the level over stage 1 before the game draws it; and ends the
+attempt at the exit door, at a death, or at a time limit. What he is paid is
+in pay.py. Crouch is on: all 36 button choices go to the game as they are.
+
+He is shown what the players of experiments 006 to 014 were shown (the "two"
+view of experiments/train_screen/env.py, with the "been here" layer, D-020),
+or the "wide" view from experiment 017 on: the near view covers four times
+the area at half detail, or "wide-full" from
+experiment 018 on: the same area at full detail, four times the dots. The
+older views are kept as they were, so older players still play.
+
+A level comes from a pool: a folder of KIND.jsonl files written by
+pool.py, each line a seed, a fingerprint of the layout and the buttons
+that beat it. A line whose fingerprint is not what the maker makes for that
+seed has no proof, and the environment refuses it (D-027).
+
+A part-way start is made by playing the proof's
+own buttons until Pit stands on a later floor. The proof is used for nothing
+else: the player never sees it.
+"""
+
+import json
+from collections import deque
+from dataclasses import replace
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+
+from experiments.fake_levels import gym_maker, gym_prove, level as levels, nose_room
+from experiments.train_gym.pool import POOLS, pool_names
+from experiments.train_gym.pay import CLEARED, ENDS, Pay, platform_under
+from experiments.train_screen.env import (FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS, NEAR_AND_FAR,
+                                          NEAR_SHAPES, ScreenEnv, map_spaces)
+from src import state as states
+from src.emulator import Emulator
+
+LEAD_IN = levels.PLAY_BEGINS - levels.LAYOUT_ARRIVES   # frames from the layout arriving to the player having control
+FRAMES_A_SECOND = 60
+HEART_COUNT = 0x14A   # the hearts Pit holds (log run 118)
+WORLD_SCREENS = 47            # the four enemy tables' entries for the first world's screens; 47 to 52 are not screens
+NO_ENEMY_SOURCES = (7, 9, 16)  # screens whose bytes gave no enemies at all in 900 frames (log run 100)
+
+
+def pool_of(setting, kind):
+    """Which of the pools a `pool` setting names holds this kind: the first that has it, or None."""
+    return next((name for name in pool_names(setting) if (POOLS / name / f"{kind}.jsonl").exists()), None)
+
+
+def read_pool(name, kinds):
+    """The proven levels of each kind in the pool of this name, or in the pools "a+b" names: {kind: [line, ...]}, each
+    line as pool.py wrote it. Each kind comes from the first pool that has it."""
+    pool = {}
+    for kind in kinds:
+        folder = POOLS / (pool_of(name, kind) or pool_names(name)[0])
+        path = Path(folder) / f"{kind}.jsonl"
+        if not path.exists():
+            raise SystemExit(f"no proven levels of kind '{kind}' in {folder}")
+        pool[kind] = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        if not pool[kind]:
+            raise SystemExit(f"no proven levels of kind '{kind}' in {folder}")
+    return pool
+
+
+def proven_level(line):
+    """The level a pool line is the proof of. Refuses a line whose layout is not what the maker now makes."""
+    level = gym_maker.make_level(line["kind"], line["seed"])
+    if gym_prove.fingerprint(level) != line["layout"]:
+        raise ValueError(f"{line['kind']} seed {line['seed']}: the proof is of a different layout; this level has no proof")
+    return level
+
+
+def frames_of(line):
+    """The proof's buttons, one entry for each frame from the moment the layout arrives."""
+    return [tuple(buttons) for buttons, frames in line["pressed"] for _ in range(frames)]
+
+
+def arrivals(step, read, level, line, settings, every):
+    """Play the proof on from the end of the lead-in. Each time a choice's worth of frames brings Pit onto a later
+    floor, give (that floor, the frame), with the game left at that moment. Stops at the door or the proof's end.
+
+    `step` and `read` are the game's: step(buttons) plays one frame, read() gives its state. The environment's slow
+    way of making a part-way start and ready.py's ready-made starts both come from here, so they are the same.
+    """
+    pressed = frames_of(line)
+    follow = Pay(level, settings, read())
+    frame = LEAD_IN
+    while frame < len(pressed) and follow.ended is None:
+        before = follow.reached
+        for buttons in pressed[frame:frame + every]:
+            step(buttons)
+        frame += every
+        follow.after(read())
+        if follow.reached > before and follow.ended is None:
+            yield follow.reached, frame
+
+
+class ReadyStarts:
+    """Starts worked out in advance by ready.py: for each level, the game at the end of the lead-in less one frame,
+    and at each later floor the proof reaches. Kept in files beside the pool and read from them as wanted."""
+
+    def __init__(self, folder):
+        import mmap
+        self.folder, self.index, self.files, self.mmap = Path(folder), json.loads((Path(folder) / "index.json").read_text()), {}, mmap
+
+    def snapshot(self, place):
+        name, offset, length = place
+        if name not in self.files:
+            with open(self.folder / name, "rb") as file:
+                self.files[name] = self.mmap.mmap(file.fileno(), 0, access=self.mmap.ACCESS_READ)
+        return bytes(self.files[name][offset:offset + length])
+
+    def of(self, line):
+        return self.index.get(f"{line['kind']}/{line['seed']}")
+
+
+class GymEnv(ScreenEnv):
+    def __init__(self, config):
+        gym.Env.__init__(self)
+        if (config["view"]["style"] not in NEAR_AND_FAR and config["view"]["style"] != "map") or config["buttons"] != "full":
+            raise SystemExit(f"the gym is built for the views {', '.join(NEAR_AND_FAR)} and map, and the full set of buttons")
+        self.config = config
+        self.emulator = Emulator()
+        self.plain_step = self.emulator.step  # kept apart: the video recorders wrap emulator.step to film every frame
+        levels.to_layout(self.emulator)
+        self.layout = self.emulator.save()
+        self.kinds = [kind for kind, share in config["kinds"].items() if share > 0]
+        shares = np.array([config["kinds"][kind] for kind in self.kinds], float)
+        self.shares = shares / shares.sum()
+        self.pool = read_pool(config["pool"], self.kinds)
+        self.ready_of = {}   # for each kind, the ready-made starts of the pool it comes from, if that pool has them
+        readies = {}
+        for kind in self.kinds:
+            name = pool_of(config["pool"], kind)
+            ready = POOLS / name / "ready"
+            if name not in readies:
+                readies[name] = (ReadyStarts(ready) if config["starts"].get("ready_made", True)
+                                 and (ready / "index.json").exists() else None)
+            self.ready_of[kind] = readies[name]
+        self.made = {}   # the levels made so far in this process, so each is made once
+        self.emulator.load(self.layout)   # the first world's enemy bytes, as the game holds them (log run 100)
+        self.world_enemies = [levels._peek(self.emulator, address, WORLD_SCREENS) for address in levels.ENEMY_TABLES]
+        self.map_view = config["view"]["style"] == "map"
+        self.two, self.full_buttons = not self.map_view, True
+        seen = config["frames_seen"]
+        self.pictures = deque(maxlen=seen)
+        self.observation_space = gym.spaces.Dict(map_spaces(config["view"])) if self.map_view else gym.spaces.Dict({
+            "near": gym.spaces.Box(0, 255, (seen * 3, *NEAR_SHAPES[config["view"]["style"]]), np.uint8),
+            "far": gym.spaces.Box(0, 255, (seen + 1, FAR_ROWS, FAR_COLUMNS), np.uint8),  # the last layer is "been here"
+            "numbers": gym.spaces.Box(0.0, 1.0, (2,), np.float32)})
+        self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
+
+    def reset(self, *, seed=None, options=None):
+        """Begin an attempt. options may fix the "kind", the "seed" and the "start" (a place in the level's list of floors)."""
+        gym.Env.reset(self, seed=seed)
+        options = options or {}
+        self.room = self._nose_room(options)
+        if self.room:
+            return self._reset_room()
+        self.real = self._real_stage(options)
+        if self.real:
+            return self._reset_real(options)
+        self.battle = self._battle(options)
+        battle = self.config.get("battle", {})
+        if self.battle and not options.get("kind"):
+            arenas = [kind for kind in battle["kinds"] if kind in self.pool]
+            kind = arenas[self.np_random.integers(len(arenas))]
+        else:
+            kind = options.get("kind") or self.kinds[self.np_random.choice(len(self.kinds), p=self.shares)]
+        lines = self.pool[kind]
+        if "seed" in options:
+            line = next(line for line in lines if line["seed"] == options["seed"])
+        else:
+            line = lines[self.np_random.integers(len(lines))]
+        key = (line["kind"], line["seed"])
+        if key not in self.made:
+            self.made[key] = proven_level(line)
+        level = self.made[key]
+        start = options.get("start")
+        if start is None:
+            later = range(1, len(level.floors) - 1)   # not the first floor, and not the one the door stands on
+            part_way = len(later) > 0 and self.np_random.random() >= self.config["starts"]["true_start_share"]
+            start = int(self.np_random.choice(later)) if part_way else 0
+        reached, frame = self._put_him_at(level, line, start)
+        self._enemies(level, dict(options, enemies=True) if self.battle else options)
+        if start and not reached:
+            self.fell_back = True   # the part-way start could not be had; he begins at the true start
+        else:
+            self.fell_back = False
+        self.level, self.line = level, line
+        self.reading = states.read(self.emulator)
+        picture = self._picture()
+        self.pictures.extend([picture] * self.pictures.maxlen)
+        self.away_from = None   # gym levels have no doors to side rooms; the view's code asks for this
+        self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
+        self._mark_block()
+        self.pay = Pay(level, self.pay_settings(), self.reading, reached)
+        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads this level's blocks afresh
+        limit = self.config["time_limit"]
+        frames_left = max(limit["times_proof"] * (line["frames"] - frame), limit["least_seconds"] * FRAMES_A_SECOND)
+        if self.battle:
+            frames_left = battle["seconds"] * FRAMES_A_SECOND
+        self.step_limit = frames_left // self.config["frames_per_step"]
+        self.steps = 0
+        return self._observe(), {}
+
+    def pay_settings(self):
+        """What this attempt pays: the reward settings, or in a battle kills (no cap) and hits only (log run 116)."""
+        settings = self.config["reward"]
+        if self.battle:
+            settings = dict(settings, per_platform=0.0, door=0.0, per_kill=self.config["battle"]["per_kill"],
+                            kills_paid_per_floor=10 ** 6)
+        return settings
+
+    def _battle(self, options):
+        """Return whether this episode is a battle arena drill.
+
+        In the share `battle.share` of attempts (or as options["battle"] says), the attempt is a battle: a walled
+        level of one of `battle.kinds`, enemies always on, from the busiest of the first world's enemy settings
+        (`battle.sources`), a fixed time, pay for each kill and the usual cost for each hit, nothing for floors or
+        the door. With the share at 0 no random number is drawn for it, so older runs are not changed."""
+        share = self.config.get("battle", {}).get("share", 0.0)
+        if "battle" in options:
+            return bool(options["battle"])
+        return share > 0 and bool(self.np_random.random() < share)
+
+    def _enemies(self, level, options):
+        """Enable or disable game enemies for this attempt.
+
+        In the share of attempts the setting `enemies.share` gives (or as options["enemies"] says), each of the
+        level's screens gets the enemy bytes of a screen of the first world chosen at random with this attempt's
+        random numbers, so the same level meets different enemies from one attempt to the next (D-033). They are
+        written into the four enemy tables after the start is loaded, which gives the same enemies as writing
+        them in before play begins (log run 100). Proofs are made with enemies off (D-037)."""
+        share = self.config.get("enemies", {}).get("share", 0.0)
+        on = options["enemies"] if "enemies" in options else (share > 0 and self.np_random.random() < share)
+        self.enemies_on, self.kills = bool(on), 0
+        self.score_before = self._score()
+        self.hearts, self.hearts_before = 0, self._heart_count()
+        if not on:
+            return
+        sources = [screen for screen in range(WORLD_SCREENS) if screen not in NO_ENEMY_SOURCES
+                   and any(table[screen] for table in self.world_enemies)]
+        if getattr(self, "battle", False):
+            sources = list(self.config["battle"]["sources"])
+        chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+        for address, table in zip(levels.ENEMY_TABLES, self.world_enemies):
+            levels._poke(self.emulator, address, [table[screen] for screen in chosen]
+                         + [0] * (levels.STAGE_LIST_ROOM - level.screens))
+
+    def _heart_count(self):
+        """The hearts Pit holds, as the screen shows them (0x14A: 30 read with ♥030 on the screen, log run 118)."""
+        return states._byte(self.emulator.memory(), HEART_COUNT)
+
+    def _hearts_paid(self):
+        """Pay per_heart each time the heart count goes up: a heart collected (log run 118)."""
+        count = self._heart_count()
+        paid = 0.0
+        if count > self.hearts_before:
+            self.hearts += 1
+            paid = self.pay.settings.get("per_heart", 0.0)
+        self.hearts_before = count
+        return paid
+
+    def _score(self):
+        memory = self.emulator.memory()[0]
+        return bytes(memory[0x131:0x134])
+
+    def _put_him_at(self, level, line, start):
+        """Write the level in and leave Pit standing on floor number `start`, or a later one. Gives (the floor, the frame).
+
+        Floor 0 is where the level begins. A later floor is reached by playing the proof's buttons until he
+        stands on it, then a moment with no buttons. If that leaves him anywhere else, he gets the true start.
+        With ready-made starts (ready.py) the game is loaded at those moments and not played to them; it ends the same.
+        """
+        ready_made = self.ready_of.get(line["kind"])
+        ready = ready_made.of(line) if ready_made and not getattr(self, "battle", False) else None
+        if ready:
+            self.emulator.load(ready_made.snapshot(ready["start"]))
+            self.plain_step(())   # the last frame of the lead-in, played here so that the picture is drawn
+        else:
+            self.emulator.load(self.layout)
+            screens = gym_maker.to_screens(level)
+            if getattr(self, "battle", False) and not self.config["battle"].get("door", True):
+                # Battle arena without an exit door so episodes end only on death or timeout.
+                screens = gym_maker.to_screens(level, door=False)
+            levels.install(self.emulator, screens, keep_exit=False)
+            self.plain_step((), LEAD_IN)
+        if not start:
+            return 0, LEAD_IN
+        reached = None
+        if ready:
+            later = [(floor, frame, place) for floor, frame, place in ready["floors"] if floor >= start]
+            if later:
+                reached, frame, place = later[0]
+                self.emulator.load(ready_made.snapshot(place))
+        else:
+            for reached, frame in arrivals(self.plain_step, lambda: states.read(self.emulator), level, line,
+                                           self.config["reward"], self.config["frames_per_step"]):
+                if reached >= start:
+                    break
+            else:
+                reached = None
+        if reached is None:
+            return self._put_him_at(level, line, 0)
+        self.plain_step((), self.config["starts"]["settle_frames"])
+        frame += self.config["starts"]["settle_frames"]
+        here = platform_under(level, states.read(self.emulator))
+        if here is None:
+            return self._put_him_at(level, line, 0)
+        return max(here, reached), frame
+
+    def _mark_block(self):
+        across, up = self._block(self.reading)
+        if 0 <= up < MOST_BLOCK_ROWS:
+            self.stood[up, across] = True
+
+    def _real_stage(self, options):
+        """Is this attempt on the real stage 1 (D-040, log run 120)? In the share `real_stage.share` of attempts, or
+        as options["real_stage"] says. With the share at 0 no random number is drawn, so older runs are unchanged."""
+        if "real_stage" in options:
+            return bool(options["real_stage"])
+        share = self.config.get("real_stage", {}).get("share", 0.0)
+        return share > 0 and bool(self.np_random.random() < share)
+
+    def _reset_real(self, options):
+        """Begin an attempt on the game's own stage 1 (D-040): from its start, or in the share `part_way_share` from
+        a saved game just below a place that kills him (real_starts.py), at random health. Pays `per_height` for each
+        `height_step` pixels of new height, `cleared` for going out of the stage's exit door, the usual cost for each
+        hit; ends at a death, after `seconds`, or after `stall_seconds` with no new height."""
+        real = self.config["real_stage"]
+        if "lobby" not in self.made:
+            self.made["lobby"] = gym_maker.make_level("flat", 0)
+        part_way = options.get("part_way")
+        if part_way is None:
+            part_way = bool(self.np_random.random() < real.get("part_way_share", 0.0))
+        if part_way:
+            if not hasattr(self, "real_starts"):
+                folder = POOLS / real["starts"]
+                index = json.loads((folder / "index.json").read_text())["starts"]
+                self.real_starts = [(start, (folder / start["file"]).read_bytes()) for start in index]
+            start, saved = self.real_starts[int(self.np_random.integers(len(self.real_starts)))]
+            self.emulator.load(saved)
+            full = self.config["reward"]["full_health"]
+            self.emulator._data.memory.assign(states.constant("address_health"), "|u1", int(self.np_random.integers(1, full + 1)))
+            self.plain_step((), 1)
+            self.line = {"kind": "real-stage-1", "seed": start["height"]}
+        else:
+            self.emulator.load(self.layout)   # the game's own stage 1, as it is in memory before any level of ours
+            self.plain_step((), LEAD_IN)
+            self.line = {"kind": "real-stage-1", "seed": 0}
+        self.level, self.fell_back, self.battle, self.room_layout = self.made["lobby"], False, False, None
+        self.enemies_on, self.kills = True, 0
+        self.score_before = self._score()
+        self.hearts, self.hearts_before = 0, self._heart_count()
+        self.reading = states.read(self.emulator)
+        picture = self._picture()
+        self.pictures.extend([picture] * self.pictures.maxlen)
+        self.away_from = None
+        self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
+        self._mark_block()
+        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the real stage's blocks
+        self.pay = Pay(self.level, dict(self.config["reward"], per_platform=0.0, door=real["cleared"]), self.reading)
+        self.first_up = self.best_up = self.altitude(self.reading)
+        self.heights_paid = self.since_progress = 0
+        self.step_limit = real["seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
+        self.stall_limit = real["stall_seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
+        self.steps = 0
+        return self._observe(), {}
+
+    def _real_height_paid(self, before, reading):
+        """On the real stage: pay per_height for each height_step of new height; follow doorways as the stage env
+        does (a jump in the height reading of more than 40 is a doorway; nothing is paid until he is back)."""
+        real = self.config["real_stage"]
+        if reading.status != states.PLAYING or before.status != states.PLAYING:
+            return 0.0
+        jumped = abs(reading.height - before.height) > 40
+        if jumped and self.away_from is None:
+            self.away_from = before.height
+            return 0.0
+        if jumped and abs(reading.height - self.away_from) <= 40:
+            self.away_from = None
+        if self.away_from is not None:
+            return 0.0
+        up = self.altitude(reading)
+        if up > self.best_up:
+            self.best_up, self.since_progress = up, 0
+            steps = (self.best_up - self.first_up) // real["height_step"]
+            if steps > self.heights_paid:
+                paid, self.heights_paid = (steps - self.heights_paid) * real["per_height"], steps
+                return paid
+        return 0.0
+
+    def _nose_room(self, options):
+        """Is this attempt in the nose room (log run 117)? In the share `nose_room.share` of attempts, or as
+        options["nose_room"] says. With the share at 0 no random number is drawn, so older runs are not changed."""
+        if "nose_room" in options:
+            return bool(options["nose_room"])
+        share = self.config.get("nose_room", {}).get("share", 0.0)
+        return share > 0 and bool(self.np_random.random() < share)
+
+    def _reset_room(self):
+        """Begin an attempt in a made-up nose room (nose_room.py): a flat made-up level whose start has a door to
+        room 34, the room's ledges placed with this attempt's random numbers, Pit walked in and left at full
+        health once the noses are there (D-011: a practice drill). Pays each nose killed, costs each point of
+        health lost, holds the door shut until every nose is dead, and pays `nose_room.cleared` for going out
+        then (exit door stays locked until all 8 noses are defeated)."""
+        room = self.config["nose_room"]
+        if "lobby" not in self.made:
+            self.made["lobby"] = gym_maker.make_level("flat", 0)
+        lobby = self.made["lobby"]
+        self.emulator.load(self.layout)
+        levels.install(self.emulator, gym_maker.to_screens(lobby), keep_exit=False)
+        self.room_layout = nose_room.made_up(self.np_random)
+        levels._poke(self.emulator, nose_room.LAYOUT, self.room_layout)
+        levels._poke(self.emulator, nose_room.DOOR_LIST, bytes([0, 0, nose_room.DOOR_WHERE, nose_room.ROOM, 0xFF]))
+        levels._poke(self.emulator, levels.DOORS, nose_room.DOOR_LIST.to_bytes(2, "little"))
+        self.plain_step((), LEAD_IN)
+        self.plain_step(("LEFT",), 8)
+        for _ in range(180):
+            if len(self._noses(alive=True)) == 8:
+                break
+            self.plain_step((), 1)
+        raw = states.read(self.emulator)
+        if raw.height != nose_room.HEIGHT_IN_ROOM or not self._noses(alive=True):
+            raise RuntimeError(f"Pit did not get into the nose room (height {raw.height}, noses {len(self._noses(alive=True))})")
+        full = self.config["reward"]["full_health"]
+        lowest = room.get("lowest_health", full)   # random starting health in [lowest, full]
+        health = int(self.np_random.integers(lowest, full + 1)) if lowest < full else full
+        self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+        self.level, self.line, self.fell_back, self.battle = lobby, {"kind": "nose-room", "seed": -1}, False, False
+        self.enemies_on, self.kills, self.had_noses, self.door_open = True, 0, len(self._noses(alive=True)), False
+        self.score_before = self._score()
+        self.hearts, self.hearts_before = 0, self._heart_count()
+        self.noses_before = self._noses()
+        self.reading = replace(states.read(self.emulator), height=0)
+        picture = self._picture()
+        self.pictures.extend([picture] * self.pictures.maxlen)
+        self.away_from = None
+        self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
+        self._mark_block()
+        self.blocks, self.blocks_stage = nose_room.blocks(self.emulator, self.room_layout, False), self.reading.stage
+        self.last_seen = self.enemies_before = None
+        self.pay = Pay(lobby, dict(self.config["reward"], per_platform=0.0, door=0.0, per_kill=room["per_kill"],
+                                   kills_paid_per_floor=10 ** 6), self.reading)
+        self.step_limit = room["seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
+        self.steps = 0
+        return self._observe(), {}
+
+    def _noses(self, alive=False):
+        """{slot: kind} of the nose room's noses now: 105 and 106 alive, 107 hit and dying (left out with alive)."""
+        from experiments.train_screen.enemy_list import ram
+        memory = ram(self.emulator)
+        kinds = nose_room.NOSES[:2] if alive else nose_room.NOSES
+        return {slot: memory[slot + 1] for slot in nose_room.NOSE_SLOTS if memory[slot] not in (0, 248) and memory[slot + 1] in kinds}
+
+    def _judge_room(self):
+        """judge() in the nose room."""
+        before = self.reading
+        raw = states.read(self.emulator)
+        out = raw.height != nose_room.HEIGHT_IN_ROOM
+        reading = self.reading = raw if out else replace(raw, height=0)
+        self.pictures.append(self._picture())
+        self.steps += 1
+        reward = 0.0
+        if not out:
+            reward = self.pay.after(reading)
+        reward += self._hearts_paid()
+        noses = self._noses()
+        for slot, kind in noses.items():
+            if kind == 107 and self.noses_before.get(slot) != 107:   # a nose hit enough to die
+                self.kills += 1
+                reward += self.pay.killed()
+        self.noses_before = noses
+        if not self.door_open and not self._noses(alive=True):
+            self.door_open = True   # every nose is dead: the door opens, and the map shows it as a door
+            self.blocks = nose_room.blocks(self.emulator, self.room_layout, True)
+        if out and self.pay.ended is None:
+            self.pay.ended = CLEARED if self.door_open else "left"
+            if self.door_open:
+                reward += self.config["nose_room"]["cleared"]
+        if not out and reading.status == states.PLAYING == before.status and self.altitude(reading) == self.altitude(before):
+            self._mark_block()
+        if self.pay.ended is None and self.steps >= self.step_limit:
+            self.pay.out_of_time()
+        ended = self.pay.ended
+        info = {}
+        if ended:
+            info["episode_summary"] = {"kind": "nose-room", "seed": -1, "ended": ended, "began_at": 0, "reached": 0,
+                                       "floors": 1, "health_lost": self.pay.health_lost, "steps": self.steps,
+                                       "fell_back": False, "enemies": 1, "kills": self.kills, "battle": 2, "hearts": self.hearts}
+        return self._observe(), reward, ended in ENDS or ended == "left", ended not in (None, *ENDS, "left"), info
+
+    def step(self, action):
+        if self.room:
+            return self._step_room(action)
+        self.emulator.step(self.held(action), self.config["frames_per_step"])
+        return self.judge()
+
+    def _step_room(self, action):
+        """A choice in the nose room, one frame at a time: while the door is shut he is kept off the spot in front of it."""
+        for _ in range(self.config["frames_per_step"]):
+            self.emulator.step(self.held(action), 1)
+            if not self.door_open:
+                memory = self.emulator.memory()
+                if states._byte(memory, 0x723) > nose_room.HELD_AT_X and states._byte(memory, 0x720) >= nose_room.BASE_Y:
+                    self.emulator._data.memory.assign(0x723, "|u1", nose_room.HELD_AT_X)
+        return self._judge_room()
+
+    def judge(self):
+        """Look at the game after a choice has been played, and say what it was worth and whether the attempt is over."""
+        before = self.reading
+        reading = self.reading = states.read(self.emulator)
+        self.pictures.append(self._picture())
+        self.steps += 1
+        reward = self.pay.after(reading)
+        reward += self._hearts_paid()
+        if getattr(self, "real", False):
+            self.since_progress += 1
+            reward += self._real_height_paid(before, reading)
+            if self.pay.ended is None and self.since_progress >= self.stall_limit:
+                self.pay.out_of_time()
+        score = self._score()
+        if score != self.score_before:   # the score goes up when an enemy is killed: counted, and paid only if per_kill is set
+            self.kills += 1
+            reward += self.pay.killed()
+            self.score_before = score
+        if reading.status == states.PLAYING == before.status and self.altitude(reading) == self.altitude(before):
+            self._mark_block()   # he is standing, not in the air: light the block in the "been here" layer
+        if self.pay.ended is None and self.steps >= self.step_limit:
+            reward += self.pay.out_of_time()
+        ended = self.pay.ended
+        info = {}
+        if ended:
+            info["episode_summary"] = {"kind": self.level.kind, "seed": self.level.seed, "ended": ended,
+                                       "began_at": self.pay.began_at, "reached": self.pay.reached,
+                                       "floors": len(self.level.floors), "health_lost": self.pay.health_lost,
+                                       "steps": self.steps, "fell_back": self.fell_back,
+                                       "enemies": int(self.enemies_on), "kills": self.kills, "battle": int(self.battle),
+                                       "hearts": self.hearts}
+            if getattr(self, "real", False):   # the real stage: how high, in pixels, in place of floors (log run 120)
+                info["episode_summary"].update(kind="real-stage-1", reached=int(self.best_up - self.first_up), floors=0, battle=3)
+        return self._observe(), reward, ended in ENDS, ended not in (None, *ENDS), info

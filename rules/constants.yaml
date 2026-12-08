@@ -1,0 +1,88 @@
+# Every number the foundation code uses, each with a `from`.
+# Form:
+#   name:
+#     value: 0
+#     from:
+#       - D-000
+constants:
+  rom_sha256:
+    value: "caa6e5a173c403618e0fb2a9389ffed9836a1fa4aec7084ea71e548f8288fadc"
+    from:
+      - EM-01
+  core_sha256:
+    value: "5ac157fbce6dbadfd95d93e089cb79cd45dc474340578acbf9f069213f24b9d2"
+    from:
+      - EM-02
+      - D-013
+  stable_retro_version:
+    value: "1.0.1"
+    from:
+      - EM-02
+      - D-013
+  replay_format_version:
+    value: 1
+    from:
+      - EM-13
+  replay_checkpoint_frames:
+    value: 600
+    from:
+      - EM-13
+  watch_window_scale:
+    value: 3
+    from:
+      - EM-13
+  watch_linger_seconds:
+    value: 2
+    from:
+      - EM-13
+  watch_lead_seconds:
+    value: 1.5
+    from:
+      - EM-15
+  # Memory addresses, written in decimal; the wiki gives them in hexadecimal.
+  address_health:          # 0x00A6
+    value: 166
+    from:
+      - KI-41
+      - KI-52
+  address_player_x:        # 0x0723
+    value: 1827
+    from:
+      - KI-43
+  address_player_y:        # 0x0720
+    value: 1824
+    from:
+      - KI-43
+  address_player_status:   # 0x0721
+    value: 1825
+    from:
+      - KI-51
+  address_screens_climbed: # 0x04D1
+    value: 1233
+    from:
+      - KI-55
+  address_scroll_y:        # 0x00FD
+    value: 253
+    from:
+      - KI-44
+      - KI-55
+  status_playing:
+    value: 128
+    from:
+      - KI-51
+  status_dying:
+    value: 192
+    from:
+      - KI-51
+  status_gone:
+    value: 0
+    from:
+      - KI-51
+  screen_height_pixels:
+    value: 240
+    from:
+      - KI-55
+  address_stage:           # 0x0130
+    value: 304
+    from:
+      - KI-59

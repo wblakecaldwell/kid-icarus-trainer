@@ -1,0 +1,339 @@
+# Which seeds every pool of gym levels took, and which training runs used it. Written by
+# experiments/train_gym/pool.py and train.py; do not edit by hand. Each kind's seeds are
+# [first seed, how many]. A pool "for: checks" or "for: testing" is never trained on.
+pools:
+- name: sample
+  made: '2026-10-13'
+  for: checks
+  seeds:
+    flat:
+    - 0
+    - 30
+    wide-short:
+    - 0
+    - 30
+    flat-stretches:
+    - 0
+    - 30
+    mixed-jumps:
+    - 0
+    - 30
+    long-jumps:
+    - 0
+    - 30
+    thin-floors:
+    - 0
+    - 30
+    everything:
+    - 0
+    - 30
+  used_by: null
+- name: first-test
+  made: '2026-10-13'
+  for: training
+  seeds:
+    flat:
+    - 30
+    - 100
+    wide-short:
+    - 30
+    - 100
+    flat-stretches:
+    - 30
+    - 100
+    mixed-jumps:
+    - 30
+    - 100
+    long-jumps:
+    - 30
+    - 100
+    thin-floors:
+    - 30
+    - 100
+    everything:
+    - 30
+    - 100
+  used_by: 015-first_test
+- name: nine-hours
+  made: '2026-10-13'
+  for: training
+  seeds:
+    flat:
+    - 130
+    - 1000
+    wide-short:
+    - 130
+    - 1000
+    flat-stretches:
+    - 130
+    - 1000
+    mixed-jumps:
+    - 130
+    - 1000
+    long-jumps:
+    - 130
+    - 1000
+    thin-floors:
+    - 130
+    - 1000
+    everything:
+    - 130
+    - 1000
+  used_by:
+  - 016-nine_hours
+  - 017-wide_view
+  - 018-wide_full_view
+  - 019-new_levels
+  - 020-map_view
+  - 021-caves
+  - 022-long_caves
+  - 023-chutes
+  - 024-up_through
+  - 025-enemies
+  - 026-first_hit
+  - 027-fall_costs
+  - 028-pay_a
+  - 029-control
+  - 030-hit_cost_2
+  - 031-paid_kills
+  - 032-slow_control
+  - 033-slow_kills
+  - 034-slow_hit_cost_2
+  - 035-slow_more
+  - 036-slow_more_2
+  - 037-battles
+  - 038-nose_rooms
+  - 039-nose_rooms
+  - 040-hearts
+  - 041-low_health
+  - 042-real_stage
+- name: test-1
+  made: '2026-10-14'
+  for: testing
+  seeds:
+    flat:
+    - 1130
+    - 50
+    wide-short:
+    - 1130
+    - 50
+    flat-stretches:
+    - 1130
+    - 50
+    mixed-jumps:
+    - 1130
+    - 50
+    long-jumps:
+    - 1130
+    - 50
+    thin-floors:
+    - 1130
+    - 50
+    everything:
+    - 1130
+    - 50
+  used_by: null
+- name: switchback-sample
+  made: '2026-10-15'
+  for: checks
+  seeds:
+    switchback:
+    - 0
+    - 20
+  used_by: null
+- name: no-fall-sample
+  made: '2026-10-15'
+  for: checks
+  seeds:
+    no-fall:
+    - 0
+    - 20
+  used_by: null
+- name: new-kinds-1
+  made: '2026-10-15'
+  for: training
+  seeds:
+    switchback:
+    - 20
+    - 1000
+    no-fall:
+    - 20
+    - 1000
+  used_by: null
+- name: switchback-sample-2
+  made: '2026-10-15'
+  for: checks
+  seeds:
+    switchback:
+    - 1020
+    - 20
+  used_by: null
+- name: new-kinds-2
+  made: '2026-10-15'
+  for: training
+  seeds:
+    switchback:
+    - 1040
+    - 1000
+    no-fall:
+    - 1020
+    - 1000
+  used_by:
+  - 019-new_levels
+- name: test-2
+  made: '2026-10-15'
+  for: testing
+  seeds:
+    switchback:
+    - 2040
+    - 50
+    no-fall:
+    - 2020
+    - 50
+  used_by: null
+- name: caves-1
+  made: '2026-10-16'
+  for: training
+  seeds:
+    cave:
+    - 0
+    - 900
+  used_by:
+  - 021-caves
+  - 022-long_caves
+  - 023-chutes
+  - 024-up_through
+  - 025-enemies
+  - 026-first_hit
+  - 027-fall_costs
+  - 028-pay_a
+  - 029-control
+  - 030-hit_cost_2
+  - 031-paid_kills
+  - 032-slow_control
+  - 033-slow_kills
+  - 034-slow_hit_cost_2
+  - 035-slow_more
+  - 036-slow_more_2
+  - 037-battles
+  - 038-nose_rooms
+  - 039-nose_rooms
+  - 040-hearts
+  - 041-low_health
+  - 042-real_stage
+- name: test-caves-1
+  made: '2026-10-16'
+  for: testing
+  seeds:
+    cave:
+    - 900
+    - 60
+  used_by: null
+- name: low-caves-1
+  made: '2026-10-16'
+  for: training
+  seeds:
+    low-cave:
+    - 0
+    - 900
+  used_by:
+  - 022-long_caves
+  - 023-chutes
+  - 024-up_through
+  - 025-enemies
+  - 026-first_hit
+  - 027-fall_costs
+  - 028-pay_a
+  - 029-control
+  - 030-hit_cost_2
+  - 031-paid_kills
+  - 032-slow_control
+  - 033-slow_kills
+  - 034-slow_hit_cost_2
+  - 035-slow_more
+  - 036-slow_more_2
+  - 037-battles
+  - 038-nose_rooms
+  - 039-nose_rooms
+  - 040-hearts
+  - 041-low_health
+  - 042-real_stage
+- name: test-low-caves-1
+  made: '2026-10-16'
+  for: testing
+  seeds:
+    low-cave:
+    - 900
+    - 60
+  used_by: null
+- name: chutes-1
+  made: '2026-10-17'
+  for: training
+  seeds:
+    chute:
+    - 0
+    - 900
+  used_by:
+  - 023-chutes
+  - 024-up_through
+  - 025-enemies
+  - 026-first_hit
+  - 027-fall_costs
+  - 028-pay_a
+  - 029-control
+  - 030-hit_cost_2
+  - 031-paid_kills
+  - 032-slow_control
+  - 033-slow_kills
+  - 034-slow_hit_cost_2
+  - 035-slow_more
+  - 036-slow_more_2
+  - 037-battles
+  - 038-nose_rooms
+  - 039-nose_rooms
+  - 040-hearts
+  - 041-low_health
+  - 042-real_stage
+- name: test-chutes-1
+  made: '2026-10-17'
+  for: testing
+  seeds:
+    chute:
+    - 900
+    - 60
+  used_by: null
+- name: up-throughs-1
+  made: '2026-10-17'
+  for: training
+  seeds:
+    up-through:
+    - 0
+    - 1300
+  used_by:
+  - 024-up_through
+  - 025-enemies
+  - 026-first_hit
+  - 027-fall_costs
+  - 028-pay_a
+  - 029-control
+  - 030-hit_cost_2
+  - 031-paid_kills
+  - 032-slow_control
+  - 033-slow_kills
+  - 034-slow_hit_cost_2
+  - 035-slow_more
+  - 036-slow_more_2
+  - 037-battles
+  - 038-nose_rooms
+  - 039-nose_rooms
+  - 040-hearts
+  - 041-low_health
+  - 042-real_stage
+- name: test-up-throughs-1
+  made: '2026-10-17'
+  for: testing
+  seeds:
+    up-through:
+    - 1300
+    - 80
+  used_by: null

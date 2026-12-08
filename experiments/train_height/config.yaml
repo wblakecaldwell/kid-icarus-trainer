@@ -1,0 +1,30 @@
+# Settings for the first training experiment: climb stage 1-1 for a
+# height-and-death reward. Experiment settings; none of this is a rule.
+
+seed: 0
+workers: 16                 # game processes feeding one learner (D-001)
+frames_per_step: 4          # the player chooses buttons once every 4 frames
+episode_step_limit: 4500    # 18,000 frames, five minutes of game time
+stall_step_limit: 900       # end the episode after a minute of game time with no new height
+
+# Where episodes begin. Empty means always the start of the stage. A file made
+# by make_snapshots.py means: mostly from saved positions spread up the stage
+# (D-005), and from the stage start for the share given below.
+snapshots: ""
+stage_start_share: 0.2
+
+reward:
+  per_pixel_of_new_height: 0.05   # paid only for beating the highest point of this episode
+  death: -5.0
+  per_health_point_lost: -0.5
+
+ppo:
+  learning_rate: 0.00025
+  n_steps: 256              # steps per worker between updates
+  batch_size: 1024
+  n_epochs: 4
+  gamma: 0.995
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.01
+  net_arch: [256, 256]

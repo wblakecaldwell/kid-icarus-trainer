@@ -1,0 +1,442 @@
+"""Stages 1 and 2 as a training environment in which the player sees the screen.
+
+What the player is shown: the last few pictures of the game, in the form
+config.yaml's "view" asks for, plus two numbers (health and stage). In the
+"two" form that is a sharp colour window near Pit and a small grey view of the
+whole screen, both centred on him, with a layer on the small view marking the
+blocks he has stood on this attempt (D-020). What it can do, every few frames:
+one of eight button combinations, or, with "buttons: full" in config.yaml, any
+combination the controller allows. The reward is set in config.yaml.
+An attempt ends on death, on clearing a stage, or after a while with no new
+height. Uses the foundation's emulator and state reader.
+"""
+
+import pickle
+from collections import deque
+
+import gymnasium as gym
+import numpy as np
+
+from experiments.train_screen import block_map
+from src import state as states
+from src.constants import constant
+from src.emulator import Emulator
+
+ACTIONS = [(), ("LEFT",), ("RIGHT",), ("A",), ("LEFT", "A"), ("RIGHT", "A"), ("B",), ("UP", "B")]
+# Full controller action space: 4 factored choices, 36 combinations (Start/Select excluded).
+# Start and Select are left out. ACTIONS above is the earlier set of eight, which older players use.
+SIDEWAYS, UP_OR_DOWN = ((), ("LEFT",), ("RIGHT",)), ((), ("UP",), ("DOWN",))
+FULL_CHOICES = (len(SIDEWAYS), len(UP_OR_DOWN), 2, 2)  # sideways; aim up or crouch; jump or not; shoot or not
+START = (((), 400), (("START",), 4), ((), 60), (("START",), 4), ((), 320))
+SCREEN = 240
+
+# The game's slot for an item lying in the stage, and its count of hammers. Found by
+# experiments/probes/probe_harp.py (experiments/log.md run 27); stages 1 and 2 only.
+ITEM_DOWN, ITEM_THERE, ITEM_KIND, HAMMERS = 0x0750, 0x0751, 0x0752, 0x014F
+ITEM_IS_THERE, HARP, ITEM_LEAVES_SCREEN_AT = 129, 0, 225
+BACKGROUND_BRIGHTNESS = 40  # red + green + blue at or below this is the black background of stages 1 and 2
+FLOOR_GAP_PIXELS = 6        # this many background pixels in a row under his feet is a gap between platforms
+SAME_PLATFORM_BLOCKS = 6    # how far along a level to look for a block he has stood in before
+
+
+def shrink(frame):
+    """Half size, grey: enough to see platforms, enemies and doors."""
+    return frame[::2, ::2].mean(axis=2).astype(np.uint8)
+
+
+# The centred view. The console's picture is 256 wide, of which the emulator shows
+# the middle 240, and the stage wraps round from one side to the other.
+FULL_WIDTH, HIDDEN_EDGE = 256, 8
+ABOVE, BELOW = 176, 112  # how much is shown above and below Pit, in game pixels
+NOT_VISIBLE = (72, 72, 96)  # a dull colour for anything outside the game's picture
+
+
+def centred(frame, x, y, shrink_by=2):
+    """Colour, with Pit always at the same spot; half size unless told otherwise.
+
+    Sideways the picture is rolled round, as the stage itself wraps, so what is
+    just off one edge appears where it really is. Up and down it is cut to a
+    window around Pit, with more shown above him than below.
+    """
+    height = frame.shape[0]
+    wide = np.empty((height, FULL_WIDTH, 3), np.uint8)
+    wide[:] = NOT_VISIBLE
+    wide[:, HIDDEN_EDGE:HIDDEN_EDGE + frame.shape[1]] = frame
+    wide = np.roll(wide, FULL_WIDTH // 2 - (x + 4), axis=1)  # x + 4 is the middle of Pit
+    out = np.empty((ABOVE + BELOW, FULL_WIDTH, 3), np.uint8)
+    out[:] = NOT_VISIBLE
+    top = (y - 12) - ABOVE  # y - 12 is the middle of Pit, in rows of the picture
+    first, last = max(top, 0), min(top + ABOVE + BELOW, height)
+    if last > first:
+        out[first - top:last - top] = wide[first:last]
+    return out[::shrink_by, ::shrink_by]
+
+
+# Two-picture view: full-res color near window plus quarter-res grayscale far view.
+NEAR_SIDE, NEAR_ABOVE, NEAR_BELOW = 56, 80, 48  # game pixels shown to each side of Pit, above him and below him
+FAR_SHRINK = 4
+FAR_ROWS, FAR_COLUMNS = (ABOVE + BELOW) // FAR_SHRINK, FULL_WIDTH // FAR_SHRINK
+MOST_BLOCK_ROWS = 512  # more rows of blocks than any stage is tall
+
+
+def two_views(frame, x, y):
+    """The near view (colour layers, rows, columns) and the far view (one grey layer, rows, columns)."""
+    full = centred(frame, x, y, 1)
+    middle = FULL_WIDTH // 2
+    near = full[ABOVE - NEAR_ABOVE:ABOVE + NEAR_BELOW, middle - NEAR_SIDE:middle + NEAR_SIDE]
+    far = full.reshape(FAR_ROWS, FAR_SHRINK, FAR_COLUMNS, FAR_SHRINK, 3).mean(axis=(1, 3, 4)).astype(np.uint8)
+    return near.transpose(2, 0, 1), far[None]
+
+
+# Wide view: 4x larger near window at half resolution (same tensor shape as "two").
+WIDE_SIDE, WIDE_ABOVE, WIDE_BELOW, WIDE_SHRINK = 112, 144, 112, 2  # game pixels, as NEAR_SIDE and the rest are
+
+
+def wide_views(frame, x, y):
+    """As two_views, with the near view wider and taller and at half detail. Same shapes as two_views gives."""
+    full = centred(frame, x, y, 1)
+    middle = FULL_WIDTH // 2
+    near = full[ABOVE - WIDE_ABOVE:ABOVE + WIDE_BELOW, middle - WIDE_SIDE:middle + WIDE_SIDE].astype(np.float32)
+    rows, columns = near.shape[0] // WIDE_SHRINK, near.shape[1] // WIDE_SHRINK
+    near = near.reshape(rows, WIDE_SHRINK, columns, WIDE_SHRINK, 3).mean(axis=(1, 3)).round().astype(np.uint8)
+    far = full.reshape(FAR_ROWS, FAR_SHRINK, FAR_COLUMNS, FAR_SHRINK, 3).mean(axis=(1, 3, 4)).astype(np.uint8)
+    return near.transpose(2, 0, 1), far[None]
+
+
+def wide_full_views(frame, x, y):
+    """Same wider area as wide_views at full 1:1 pixel detail (4x pixels). Far view is unchanged."""
+    full = centred(frame, x, y, 1)
+    middle = FULL_WIDTH // 2
+    near = full[ABOVE - WIDE_ABOVE:ABOVE + WIDE_BELOW, middle - WIDE_SIDE:middle + WIDE_SIDE]
+    far = full.reshape(FAR_ROWS, FAR_SHRINK, FAR_COLUMNS, FAR_SHRINK, 3).mean(axis=(1, 3, 4)).astype(np.uint8)
+    return near.transpose(2, 0, 1), far[None]
+
+
+# Views that send a near and a far picture, and the rows and columns of each one's near picture. The far picture
+# is the same in all of them. "two" and "wide" send the same number of dots; "wide-full" sends four times as many.
+NEAR_AND_FAR = {"two": two_views, "wide": wide_views, "wide-full": wide_full_views}
+
+
+def map_spaces(view=None):
+    """Observation spaces for the structured "map" view (block_map.py + optional enemy_list.py)."""
+    from experiments.train_screen import block_map, enemy_list
+    spaces = {"map": gym.spaces.Box(0, 1, (len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8),
+              "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS,), np.float32)}
+    if (view or {}).get("enemies"):
+        spaces["enemies"] = gym.spaces.Box(-1.0, 1.0, (enemy_list.count((view or {}).get("enemy_kinds", 1)),), np.float32)
+    return spaces
+NEAR_SHAPES = {"two": (NEAR_ABOVE + NEAR_BELOW, 2 * NEAR_SIDE), "wide": (NEAR_ABOVE + NEAR_BELOW, 2 * NEAR_SIDE),
+               "wide-full": (WIDE_ABOVE + WIDE_BELOW, 2 * WIDE_SIDE)}
+
+
+START_ALTITUDE = 70  # how high Pit himself reads at the very start of a stage (240 less his place down the screen)
+
+
+def starts_of(config):
+    return config.get("starts", {})
+
+
+class ScreenEnv(gym.Env):
+    def __init__(self, config):
+        self.config = config
+        self.emulator = Emulator()
+        self.plain_step = self.emulator.step  # kept apart: the video recorders wrap emulator.step to film every frame
+        stage = config.get("starts", {}).get("stage", 1)
+        if stage == 1:
+            for buttons, frames in START:
+                self.emulator.step(buttons, frames)
+        else:
+            # Another stage of the first world (D-040: stage 2 is where skill is judged; log run 120): the stage number
+            # is written in as the game starts, as wizard_room.py does for stage 3, and held until the stage is laid out.
+            for buttons, frames in START[:3]:
+                self.emulator.step(buttons, frames)
+            self.emulator._data.memory.assign(constant("address_stage"), "|u1", stage - 1)
+            self.emulator.step(*START[3])
+            for _ in range(START[4][1]):
+                self.emulator.step((), 1)
+                self.emulator._data.memory.assign(constant("address_stage"), "|u1", stage - 1)
+            if states.read(self.emulator).stage != stage - 1:
+                raise RuntimeError(f"the game did not begin stage {stage}")
+        self.start = self.emulator.save()
+        bank = config["starts"]["bank"]
+        self.bank = pickle.load(open(bank, "rb")) if bank else []
+        self.reading = states.read(self.emulator)
+        self.two = config.get("view", {}).get("style") in NEAR_AND_FAR
+        self.map_view = config.get("view", {}).get("style") == "map"
+        self.pictures = deque(maxlen=config["frames_seen"])
+        seen = config["frames_seen"]
+        if self.map_view:
+            pictures = map_spaces(config.get("view"))
+        elif self.two:
+            pictures = {
+                "near": gym.spaces.Box(0, 255, (seen * 3, *NEAR_SHAPES[config["view"]["style"]]), np.uint8),
+                "far": gym.spaces.Box(0, 255, (seen + 1, FAR_ROWS, FAR_COLUMNS), np.uint8),  # the last layer is "been here"
+            }
+        else:
+            layers, height, width = self._picture().shape
+            pictures = {"screen": gym.spaces.Box(0, 255, (seen * layers, height, width), np.uint8)}
+        self.observation_space = gym.spaces.Dict(
+            pictures if self.map_view else {**pictures, "numbers": gym.spaces.Box(0.0, 1.0, (2,), np.float32)})
+        self.full_buttons = config.get("buttons", "eight") == "full"
+        self.action_space = (gym.spaces.MultiDiscrete(FULL_CHOICES) if self.full_buttons
+                             else gym.spaces.Discrete(len(ACTIONS)))
+        # Optional practice bands: sample snapshot starts inside chosen stage height intervals.
+        self.practice = []
+        if self.bank and starts_of(config).get("practice_share", 0.0) > 0:
+            for index, snapshot in enumerate(self.bank):
+                self.emulator.load(snapshot)
+                reading = states.read(self.emulator)
+                up = self.altitude(reading) - START_ALTITUDE
+                if any(stage == reading.stage and low <= up <= high
+                       for stage, low, high in starts_of(config).get("practice_bands", [])):
+                    self.practice.append(index)
+            self.emulator.load(self.start)
+
+    def held(self, action):
+        """The buttons a choice of the player's means."""
+        if not self.full_buttons:
+            return ACTIONS[int(action)]
+        sideways, up_or_down, jump, shoot = (int(choice) for choice in action)
+        return SIDEWAYS[sideways] + UP_OR_DOWN[up_or_down] + (("A",) if jump else ()) + (("B",) if shoot else ())
+
+    def _observe(self):
+        full = self.config["reward"]["full_health"]
+        if self.map_view:
+            return self._map(full)
+        numbers = np.array([min(self.reading.health, full) / full, min(self.reading.stage, 12) / 12], np.float32)
+        if self.two:
+            return {"near": np.concatenate([near for near, _ in self.pictures]),
+                    "far": np.concatenate([far for _, far in self.pictures] + [self._been_here()[None]]),
+                    "numbers": numbers}
+        return {"screen": np.concatenate(self.pictures), "numbers": numbers}
+
+    def _block(self, reading):
+        """The block Pit's feet are in: how far across the stage, and how far up it."""
+        size = self.config["reward"].get("block_pixels", 16)
+        return ((reading.x + 4) % FULL_WIDTH) // size, self.altitude(reading) // size
+
+    def _been_here(self):
+        """A layer the size of the far view, lit where Pit has stood this attempt (D-020).
+
+        It lines up with the far view as it is now. Inside a side room it is blank:
+        the record is of the stage, and is kept for when he comes back.
+        """
+        layer = np.zeros((FAR_ROWS, FAR_COLUMNS), np.uint8)
+        if self.away_from is not None or self.reading.status != states.PLAYING:
+            return layer
+        size = self.config["reward"].get("block_pixels", 16)
+        altitude, middle = self.altitude(self.reading), self.reading.x + 4
+        lowest = max((altitude - BELOW) // size - 1, 0)
+        highest = min((altitude + ABOVE) // size + 1, MOST_BLOCK_ROWS - 1)
+        for up, across in zip(*np.nonzero(self.stood[lowest:highest + 1])):
+            top = ABOVE + 12 - ((lowest + up) * size + size - 1 - altitude)  # the row of the full-size centred picture
+            left = (across * size - middle + FULL_WIDTH // 2) % FULL_WIDTH
+            rows = np.arange(top, top + size, FAR_SHRINK) // FAR_SHRINK
+            columns = (np.arange(left, left + size, FAR_SHRINK) // FAR_SHRINK) % FAR_COLUMNS
+            rows = rows[(rows >= 0) & (rows < FAR_ROWS)]
+            layer[np.ix_(rows, columns)] = 255
+        return layer
+
+    def _map(self, full):
+        """The map view: the blocks round Pit and six numbers, no pictures (block_map.py)."""
+        reading = self.reading
+        if getattr(self, "blocks_stage", None) != reading.stage:   # a new stage, or a new attempt (see _begin)
+            self.blocks, self.blocks_stage = block_map.stage_blocks(self.emulator, self.config["view"].get("start_door", "door")), reading.stage
+        before = getattr(self, "last_seen", None) or reading
+        self.last_seen = reading
+        if self.away_from is not None or reading.status != states.PLAYING:   # in a side room the stage's map is not where he is
+            shown = np.zeros((len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8)
+        else:
+            shown = block_map.layers(self.blocks, self.stood, reading)
+        seen = {"map": shown, "numbers": block_map.numbers(reading, before, full)}
+        if self.config["view"].get("enemies"):   # the enemies near him (enemy_list.py, log run 99)
+            from experiments.train_screen import enemy_list
+            playing = self.away_from is None and reading.status == states.PLAYING
+            now = enemy_list.enemies(enemy_list.ram(self.emulator)) if playing else {}
+            seen["enemies"] = enemy_list.numbers(now, getattr(self, "enemies_before", None), self.config["view"].get("enemy_kinds", 1))
+            self.enemies_before = now if playing else None
+        return seen
+
+    def _picture(self):
+        """The current picture as the player is shown it: layers, then rows, then columns."""
+        if self.config.get("view", {}).get("style") == "map":
+            return None   # the map view sends no pictures
+        frame, view = self.emulator.screen(), self.config.get("view", {"style": "plain"})
+        if view["style"] in NEAR_AND_FAR:
+            return NEAR_AND_FAR[view["style"]](frame, self.reading.x, self.reading.y)
+        if view["style"] == "centred":
+            return centred(frame, self.reading.x, self.reading.y, view["shrink"]).transpose(2, 0, 1)
+        return shrink(frame)[None]
+
+    def _separate_platform(self, across, up, reading):
+        """Return whether Pit's current standing block belongs to an unvisited platform.
+
+        It is the same platform if a block he has already stood in, at this level and within a few blocks to
+        either side, is joined to this one by unbroken floor in the game's picture: no gap of background
+        colour, a few pixels wide, in the rows just under his feet. Anything else is a new place to have landed.
+        """
+        size = self.config["reward"].get("block_pixels", 16)
+        frame = self.emulator.screen()
+        rows = frame[min(reading.y + 1, frame.shape[0] - 1):reading.y + 8].astype(int).sum(axis=2)
+        floor = (rows > BACKGROUND_BRIGHTNESS).any(axis=0)  # True in each column where something is drawn under his feet
+        here = (reading.x + 4) % FULL_WIDTH - HIDDEN_EDGE  # the column of the picture his middle is in
+        for step in (-1, 1):
+            for away in range(1, SAME_PLATFORM_BLOCKS + 1):
+                other = across + step * away
+                if not 0 <= other < self.stood.shape[1]:
+                    break
+                if self.stood[up, other]:
+                    there = other * size + size // 2 - HIDDEN_EDGE
+                    first, last = sorted((here, there))
+                    first, last = max(first, 0), min(last, len(floor) - 1)
+                    between = floor[first:last + 1]
+                    gap = max((len(run) for run in "".join("x" if drawn else " " for drawn in between).split("x")), default=0)
+                    if last >= first and gap < FLOOR_GAP_PIXELS:
+                        return False
+                    break
+        return True
+
+    def _items(self):
+        """The item lying in the stage, if any (is it there, which kind, how far down the screen), and his hammers."""
+        memory = self.emulator.memory()
+        return tuple(states._byte(memory, address) for address in (ITEM_THERE, ITEM_KIND, ITEM_DOWN, HAMMERS))
+
+    @staticmethod
+    def altitude(reading):
+        """How high the player himself is: the height the view has climbed, plus where he stands on screen."""
+        return reading.height + SCREEN - reading.y
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        starts = self.config["starts"]
+        from_bank = bool(self.bank) and self.np_random.random() >= starts["stage_start_share"]
+        if from_bank and self.practice and self.np_random.random() < starts["practice_share"]:
+            self.emulator.load(self.bank[self.practice[self.np_random.integers(len(self.practice))]])
+        else:
+            self.emulator.load(self.bank[self.np_random.integers(len(self.bank))] if from_bank else self.start)
+        if from_bank and self.np_random.random() < starts["random_health_share"]:
+            # a practice drill (D-011): begin with any amount of health
+            health = int(self.np_random.integers(1, self.config["reward"]["full_health"] + 1))
+            self.emulator._data.memory.assign(constant("address_health"), "|u1", health)
+        self.emulator.step((), 1)  # the screen is only redrawn when the game moves on; without this the first picture is stale
+        return self._begin(), {}
+
+    def _begin(self):
+        """Start an attempt from wherever the game now is."""
+        self.reading = states.read(self.emulator)
+        picture = self._picture()
+        self.pictures.extend([picture] * self.pictures.maxlen)
+        self.best = self.first = self.reading.height  # how far the view has climbed; kept for the record
+        self.best_altitude = self.first_altitude = self.altitude(self.reading)  # how high the player himself has been; what is paid for
+        self.away_from = None  # the height he left the stage at, while he is through a doorway
+        # Where he has stood this attempt, by block: rows up the stage, columns across it.
+        # The block he begins in is marked and never paid for.
+        self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"].get("block_pixels", 16)), bool)
+        across, up = self._block(self.reading)
+        if 0 <= up < MOST_BLOCK_ROWS:
+            self.stood[up, across] = True
+        self.new_blocks = self.harps = self.hammers = self.hits = self.drops = self.platforms = 0
+        self.items = self._items()
+        self.altitude_before = None  # his height one step before the last reading; used to tell standing from the air
+        self.first_stage = self.reading.stage
+        self.steps = self.since_progress = 0
+        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the stage's blocks again
+        return self._observe()
+
+    def step(self, action):
+        pay, before, altitude_before = self.config["reward"], self.reading, self.altitude_before
+        self.altitude_before = self.altitude(before)
+        held = self.held(action)
+        # Thin-floor crouch-drop detection: look ahead with vs without DOWN held to check if crouch caused sinking.
+        crouch_drops_him = False
+        if ("DOWN" in held and pay.get("dropped_through_floor", 0.0) and before.status == states.PLAYING
+                and altitude_before == self.altitude(before)):
+            saved, frames = self.emulator.save(), self.config["frames_per_step"]
+            without = tuple(button for button in held if button != "DOWN")
+            self.plain_step(held, frames)
+            self.plain_step(without, 2 * frames)
+            sinks = self.altitude(states.read(self.emulator)) < self.altitude(before)
+            self.emulator.load(saved)
+            if sinks:
+                self.plain_step(without, 3 * frames)
+                crouch_drops_him = not self.altitude(states.read(self.emulator)) < self.altitude(before)
+                self.emulator.load(saved)
+        self.emulator.step(held, self.config["frames_per_step"])
+        reading = self.reading = states.read(self.emulator)
+        items_before, self.items = self.items, self._items()
+        self.pictures.append(self._picture())
+        self.steps += 1
+        self.since_progress += 1
+        reward = pay.get("per_choice_with_crouch", 0.0) if "DOWN" in held else 0.0  # optional crouch penalty
+        died, cleared = states.died(before, reading), states.cleared(before, reading)
+        if cleared:
+            health = min(max(before.health, 1), pay["full_health"])
+            reward += pay["stage_cleared"] * (1 + (health - 1) / (pay["full_health"] - 1))
+        elif died:
+            reward += pay["death"]
+        elif reading.status == states.PLAYING and before.status == states.PLAYING:
+            jumped = abs(reading.height - before.height) > pay["largest_real_height_step"]
+            if jumped and self.away_from is None:
+                self.away_from = before.height  # gone through a doorway
+            elif jumped and abs(reading.height - self.away_from) <= pay["largest_real_height_step"]:
+                self.away_from = None  # back where he left
+            if not jumped and self.away_from is None:
+                self.best = max(self.best, reading.height)
+                if self.altitude(reading) > self.best_altitude:
+                    reward += pay["per_pixel_of_new_height"] * (self.altitude(reading) - self.best_altitude)
+                    self.best_altitude = self.altitude(reading)
+                    self.since_progress = 0
+                # Exploration bonus for standing in a new block (constant height over 2 steps).
+                if self.altitude(reading) == self.altitude(before) == altitude_before:
+                    across, up = self._block(reading)
+                    if 0 <= up < MOST_BLOCK_ROWS and not self.stood[up, across]:
+                        # A new platform pays more, unless it is well below the highest he has been:
+                        # dropping down to collect platforms must not pay.
+                        if (pay.get("per_new_platform", 0.0)
+                                and self.altitude(reading) >= self.best_altitude - pay.get("new_platform_reach", 24)
+                                and self._separate_platform(across, up, reading)):
+                            self.platforms += 1
+                            reward += pay["per_new_platform"]
+                        self.stood[up, across] = True
+                        self.new_blocks += 1
+                        reward += pay.get("per_new_block_stood_on", 0.0)
+            # Harp collection detection (cleared while still onscreen, not scrolled off bottom).
+            there, kind, down, hammers = items_before
+            if (there == ITEM_IS_THERE and kind == HARP and down < ITEM_LEAVES_SCREEN_AT
+                    and self.items[0] != ITEM_IS_THERE):
+                self.harps += 1
+                reward += pay.get("harp_touched", 0.0)
+            if 0 < self.items[3] - hammers <= 4:
+                self.hammers += self.items[3] - hammers
+                reward += pay.get("per_hammer_collected", 0.0) * (self.items[3] - hammers)
+            if crouch_drops_him:
+                self.drops += 1
+                reward += pay["dropped_through_floor"]
+            change = reading.health - before.health
+            if 0 < change <= pay["full_health"]:
+                reward += pay["per_health_point_gained"] * change
+            elif -pay["full_health"] <= change < 0:
+                reward += pay["per_health_point_lost"] * -change
+                self.hits += 1
+        stopped = not (died or cleared) and (self.since_progress >= self.config["stall_step_limit"]
+                                             or self.steps >= self.config["episode_step_limit"])
+        stalled = stopped and self.since_progress >= self.config["stall_step_limit"]
+        if stalled:
+            reward += pay.get("cut_off", 0.0)  # for being cut off after making no progress
+        info = {}
+        if died or cleared or stopped:
+            info["episode_summary"] = {"climbed": self.best - self.first, "died": died, "cleared": cleared,
+                                       "stage": self.first_stage, "steps": self.steps,
+                                       "player_climbed": self.best_altitude - self.first_altitude,
+                                       "new_blocks": self.new_blocks,
+                                       "harps": self.harps, "hammers": self.hammers, "drops": self.drops,
+                                       "platforms": self.platforms,
+                                       # a fall leaves health as it was; death by enemies brings it to 0
+                                       "fell": died and reading.health > 0, "stalled": stalled,
+                                       "hits": self.hits + (died and reading.health == 0 and before.health > 0),
+                                       "ended_at": self.altitude(before) - START_ALTITUDE,
+                                       "health_at_end": before.health}
+        return self._observe(), reward, died or cleared, stopped, info
+
+    def close(self):
+        self.emulator.close()

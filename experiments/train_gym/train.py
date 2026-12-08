@@ -1,0 +1,206 @@
+"""Trains a player in the gym: made-up levels only (D-026).
+
+Run from the repository root:
+    venv/bin/python -m experiments.train_gym.train MINUTES RUN_NAME pool=POOL_NAME [SETTING=VALUE ...]
+
+Settings are in experiments/train_gym/config.yaml; any can be changed for one
+run on the command line, for example workers=8 or starts.true_start_share=1.0.
+The levels come from the pool named, which pool.py makes just before the run.
+Every run starts as a fresh player unless `from=` is set, so a training pool may be reused;
+a pool kept for checks or testing is refused. One learner, several game processes. Output goes
+to experiments/train_gym/runs/NNN-RUN_NAME/, where NNN is the next experiment
+number, given automatically (D-024). Git ignores it. It holds a copy of this
+experiment's code as it was, the settings used, progress.csv with one line per
+update, attempts.csv with one line per attempt (what graph.py draws from), and
+the model, saved every half hour and at the end. A training score
+is an experiment outcome; it sets no floor and is not a result.
+"""
+
+import csv
+import sys
+import time
+from pathlib import Path
+
+import yaml
+from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.vec_env import SubprocVecEnv
+
+from experiments.runs import new_run
+from experiments.train_gym.pay import DOOR, FELL, TIME, order_problems, real_stage_problems
+from experiments.train_gym.pool import claim_pools, read_ledger, write_ledger
+
+HERE = Path(__file__).parent
+SAVE_EVERY_SECONDS = 1800
+# One line of attempts.csv: when the attempt ended, in minutes from the start of training, then what the environment says of it.
+ATTEMPT_COLUMNS = ["minutes", "kind", "seed", "began_at", "reached", "floors", "ended", "health_lost", "steps",
+                   "enemies", "kills", "battle", "hearts"]   # enemies 1 when switched on in that attempt, kills counted by the score (log run 101);
+                                                 # battle 1 when the attempt was a battle (log run 116), 2 in the nose room
+                                                 # (log run 117); hearts: times the heart count went up (log run 118)
+
+
+def make_env(config):
+    def build():
+        from experiments.train_gym.env import GymEnv
+        return GymEnv(config)
+    return build
+
+
+class Progress(BaseCallback):
+    def __init__(self, seconds, out, frames_per_step, kinds):
+        super().__init__()
+        self.seconds, self.out, self.frames_per_step, self.kinds = seconds, out, frames_per_step, kinds
+        self.episodes = []
+
+    def _on_training_start(self):
+        self.began = self.saved = time.time()
+        self.file = open(self.out / "progress.csv", "w", newline="")
+        self.writer = csv.writer(self.file)
+        self.writer.writerow(["minutes", "steps", "game_hours", "frames_per_second", "attempts", "share_through_door",
+                              "share_fell", "share_out_of_time", "mean_share_of_floors_reached", "mean_health_lost",
+                              "true_starts", "share_through_door_from_true_start"]
+                             + [f"through_door_{kind}" for kind in self.kinds])
+        self.attempts_file = open(self.out / "attempts.csv", "w", newline="")
+        self.attempts = csv.writer(self.attempts_file)
+        self.attempts.writerow(ATTEMPT_COLUMNS)
+
+    def _on_step(self):
+        for info in self.locals["infos"]:
+            if "episode_summary" in info:
+                self.episodes.append(info["episode_summary"])
+                self.attempts.writerow([round((time.time() - self.began) / 60, 2)]
+                                       + [info["episode_summary"][column] for column in ATTEMPT_COLUMNS[1:]])
+        return time.time() - self.began < self.seconds
+
+    def _on_rollout_end(self):
+        elapsed = time.time() - self.began
+        frames = self.num_timesteps * self.frames_per_step
+        recent, self.episodes = self.episodes, []
+        row = [round(elapsed / 60, 2), self.num_timesteps, round(frames / 216000, 2), round(frames / elapsed), len(recent)]
+        if recent:
+            def share(some, how):
+                return round(sum(e["ended"] == how for e in some) / len(some), 3) if some else ""
+            true = [e for e in recent if e["began_at"] == 0]
+            row += [share(recent, DOOR), share(recent, FELL), share(recent, TIME),
+                    # the share of the level reached, over attempts at levels with a climb (a nose room has none, log run 117)
+                    round(sum(e["reached"] / (e["floors"] - 1) for e in recent if e["floors"] > 1)
+                          / max(1, sum(e["floors"] > 1 for e in recent)), 3),
+                    round(sum(e["health_lost"] for e in recent) / len(recent), 2),
+                    len(true), share(true, DOOR)]
+            row += [share([e for e in true if e["kind"] == kind], DOOR) for kind in self.kinds]  # from the true start only
+        else:
+            row += [""] * (7 + len(self.kinds))
+        self.writer.writerow(row)
+        self.file.flush()
+        self.attempts_file.flush()
+        if time.time() - self.saved > SAVE_EVERY_SECONDS:
+            self.saved = time.time()
+            self.model.save(self.out / "model")
+            self.model.save(self.out / f"model_at_{round(elapsed / 60)}_minutes")
+
+    def _on_training_end(self):
+        self.file.close()
+        self.attempts_file.close()
+
+
+def widening(start, envs):
+    """Is the saved copy without the enemy list while this run sends it, or sent a shorter one (log run 118)?"""
+    saved = PPO.load(start, device="cpu")
+    if "enemies" not in envs.observation_space.spaces:
+        return False
+    return ("enemies" not in saved.observation_space.spaces
+            or saved.observation_space["enemies"].shape != envs.observation_space["enemies"].shape)
+
+
+def widen(model, saved):
+    """Put a copy trained without the enemy list into a network with it (log run 99). Every weight of the same shape
+    is copied; a weight that grew only in its inputs (the join) keeps its old columns, and its new ones are 0, so
+    the network chooses as the copy did until training changes them. The enemy branch starts as made."""
+    import torch
+    from experiments.train_screen import enemy_list
+    new, old = model.policy.state_dict(), saved.policy.state_dict()
+    for name, value in old.items():
+        if name not in new:
+            raise ValueError(f"the saved copy has {name}, which the new network does not")
+        if (name.endswith("enemies.0.weight") and value.shape[1] == enemy_list.count(1)
+                and new[name].shape[1] == enemy_list.count(2)):
+            new[name] = kinds_widened(value, enemy_list)
+        elif new[name].shape == value.shape:
+            new[name] = value.clone()
+        elif value.dim() == 2 and new[name].shape[0] == value.shape[0] and new[name].shape[1] > value.shape[1]:
+            grown = torch.zeros_like(new[name])
+            grown[:, :value.shape[1]] = value
+            new[name] = grown
+        else:
+            raise ValueError(f"{name} changed shape from {tuple(value.shape)} to {tuple(new[name].shape)}")
+    model.policy.load_state_dict(new)
+
+
+def kinds_widened(value, enemy_list):
+    """The enemy branch's first weights, from the list of version 1 to version 2 (log run 118). For each of the 12
+    enemies, every number keeps its weights; the two new kind switches (106, 107) get the weights of "other",
+    which is what those kinds were sent as before, so the network chooses as the copy did until training changes them."""
+    import torch
+    one, two = enemy_list.each(1), enemy_list.each(2)
+    added = two - one
+    out = torch.zeros(value.shape[0], enemy_list.count(2), dtype=value.dtype)
+    for place in range(enemy_list.MOST):
+        old, new = value[:, place * one:(place + 1) * one], out[:, place * two:(place + 1) * two]
+        new[:, :one - 1] = old[:, :one - 1]                    # present, gaps, movement and the old kinds
+        for index in range(added):
+            new[:, one - 1 + index] = old[:, one - 1]          # the new kinds start as "other"
+        new[:, two - 1] = old[:, one - 1]                      # "other" itself
+    return out
+
+
+def main():
+    minutes, name = float(sys.argv[1]), sys.argv[2]
+    config = yaml.safe_load((HERE / "config.yaml").read_text())
+    for change in sys.argv[3:]:
+        key, value = change.split("=", 1)
+        target = config
+        *path, last = key.split(".")
+        for part in path:
+            target = target[part]
+        if last not in target:
+            raise KeyError(f"no setting called {key}")
+        target[last] = yaml.safe_load(value)
+    # Pure Gym invariant: refuse any run that trains on real stages.
+    problems = real_stage_problems(config)
+    if problems:
+        raise SystemExit("refused: " + "; ".join(problems))
+    claim_pools(read_ledger(), config["pool"], name)   # several pools may be named, "a+b"; each must be for training
+    out = new_run(HERE, name)
+    print("this run is", out.name, flush=True)
+    ledger = read_ledger()
+    claim_pools(ledger, config["pool"], out.name)
+    write_ledger(ledger)
+    (out / "config.yaml").write_text(yaml.safe_dump(config))
+
+    kinds = [kind for kind, share in config["kinds"].items() if share > 0]
+    envs = SubprocVecEnv([make_env(config) for _ in range(config["workers"])], start_method="spawn")
+    # The map view has its own small network (map_network.py); the picture views use the library's usual one.
+    network = {}
+    if config["view"]["style"] == "map":
+        from experiments.train_gym.map_network import MapExtractor
+        network = {"policy_kwargs": {"features_extractor_class": MapExtractor}}
+    if config.get("from"):   # carry on from a saved copy of an earlier player (D-036), with this run's settings for learning
+        start = HERE / "runs" / config["from"]
+        if widening(start, envs):
+            model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **config["ppo"], **network)
+            widen(model, PPO.load(start, device=config["device"]))
+            print("carrying on from", start, "widened for the enemy list", flush=True)
+        else:
+            model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": config["ppo"]["learning_rate"]})
+            print("carrying on from", start, flush=True)
+        model.set_random_seed(config["seed"])
+    else:
+        model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **config["ppo"], **network)
+    model.learn(total_timesteps=10 ** 12, callback=Progress(minutes * 60, out, config["frames_per_step"], kinds))
+    model.save(out / "model")
+    envs.close()
+    print("saved", out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

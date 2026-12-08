@@ -1,0 +1,59 @@
+# Operating System
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Virtual Environments
+.venv/
+venv/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Local/IDE
+.vscode/
+.idea/
+.claude/settings.local.json
+
+# Game ROMs: never committed (the ROM lives outside the repository)
+*.nes
+*.fds
+*.unf
+*.unif
+
+# Trained models and checkpoints: large, and not reproducible across machines
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.h5
+checkpoints/
+
+# Training run output
+runs/
+wandb/
+mlruns/
+lightning_logs/
+tb_logs/
+*.tfevents.*
+
+# Local secrets and overrides
+.env
+
+# Proven gym levels: made fresh before each training run
+experiments/fake_levels/pool/
+experiments/train_gym/pools/
