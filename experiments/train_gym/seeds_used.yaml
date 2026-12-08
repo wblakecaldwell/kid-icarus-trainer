@@ -111,6 +111,7 @@ pools:
   - 044-v2_ppo
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -229,6 +230,7 @@ pools:
   - 044-v2_ppo
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -270,6 +272,7 @@ pools:
   - 044-v2_ppo
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -310,6 +313,7 @@ pools:
   - 044-v2_ppo
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -349,6 +353,7 @@ pools:
   - 044-v2_ppo
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -367,3 +372,4 @@ pools:
   used_by:
   - 045-v2_composite
   - 046-v2_combat
+  - 047-v2_scale_combat
