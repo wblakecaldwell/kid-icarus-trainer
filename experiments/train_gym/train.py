@@ -47,9 +47,12 @@ def make_env(config):
 
 
 class Progress(BaseCallback):
-    def __init__(self, seconds, out, frames_per_step, kinds):
+    def __init__(self, seconds, out, frames_per_step, kinds, save_every_seconds=SAVE_EVERY_SECONDS,
+                 lr_start=None, lr_end=0.0):
         super().__init__()
         self.seconds, self.out, self.frames_per_step, self.kinds = seconds, out, frames_per_step, kinds
+        self.save_every_seconds = save_every_seconds
+        self.lr_start, self.lr_end = lr_start, lr_end
         self.episodes = []
 
     def _on_training_start(self):
@@ -93,7 +96,13 @@ class Progress(BaseCallback):
         self.writer.writerow(row)
         self.file.flush()
         self.attempts_file.flush()
-        if time.time() - self.saved > SAVE_EVERY_SECONDS:
+        if self.lr_end and self.lr_start and self.seconds > 0:
+            frac = min(1.0, max(0.0, elapsed / self.seconds))
+            cur_lr = self.lr_start + frac * (self.lr_end - self.lr_start)
+            self.model.lr_schedule = lambda _, lr=cur_lr: lr
+            for pg in self.model.policy.optimizer.param_groups:
+                pg["lr"] = cur_lr
+        if time.time() - self.saved > self.save_every_seconds:
             self.saved = time.time()
             self.model.save(self.out / "model")
             self.model.save(self.out / f"model_at_{round(elapsed / 60)}_minutes")
@@ -179,24 +188,38 @@ def main():
 
     kinds = [kind for kind, share in config["kinds"].items() if share > 0]
     envs = SubprocVecEnv([make_env(config) for _ in range(config["workers"])], start_method="spawn")
-    # The map view has its own small network (map_network.py); the picture views use the library's usual one.
+    # Select feature extractor by architecture ("map" legacy v1 or "map_v2" compact residual + DeepSets).
     network = {}
     if config["view"]["style"] == "map":
-        from experiments.train_gym.map_network import MapExtractor
-        network = {"policy_kwargs": {"features_extractor_class": MapExtractor}}
-    if config.get("from"):   # carry on from a saved copy of an earlier player (D-036), with this run's settings for learning
+        from experiments.train_gym.map_network import MapExtractor, MapExtractorV2
+        extractor = MapExtractorV2 if config.get("arch") == "map_v2" or config["view"].get("obs_version", 1) >= 2 else MapExtractor
+        network = {"policy_kwargs": {"features_extractor_class": extractor}}
+    ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init")}
+    lr_start = float(ppo_kwargs["learning_rate"])
+    lr_end = float(config["ppo"].get("lr_end", 0.0))
+    bc_init = config["ppo"].get("bc_init", "")
+    save_every = float(config.get("save_every_minutes", 15)) * 60
+
+    if config.get("from"):   # carry on from a saved copy of an earlier player, with this run's settings for learning
         start = HERE / "runs" / config["from"]
         if widening(start, envs):
-            model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **config["ppo"], **network)
+            model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)
             widen(model, PPO.load(start, device=config["device"]))
             print("carrying on from", start, "widened for the enemy list", flush=True)
         else:
-            model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": config["ppo"]["learning_rate"]})
+            model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": lr_start})
             print("carrying on from", start, flush=True)
         model.set_random_seed(config["seed"])
     else:
-        model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **config["ppo"], **network)
-    model.learn(total_timesteps=10 ** 12, callback=Progress(minutes * 60, out, config["frames_per_step"], kinds))
+        model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)
+        if bc_init:
+            bc_path = Path(bc_init) if Path(bc_init).is_absolute() else (HERE / "runs" / bc_init)
+            saved_bc = PPO.load(bc_path, device=config["device"])
+            model.policy.load_state_dict(saved_bc.policy.state_dict())
+            print("initialized policy weights from BC checkpoint:", bc_path, flush=True)
+    cb = Progress(minutes * 60, out, config["frames_per_step"], kinds, save_every_seconds=save_every,
+                  lr_start=lr_start, lr_end=lr_end)
+    model.learn(total_timesteps=10 ** 12, callback=cb)
     model.save(out / "model")
     envs.close()
     print("saved", out, flush=True)

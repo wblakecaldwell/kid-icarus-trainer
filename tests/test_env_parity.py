@@ -131,5 +131,104 @@ class TestHistoricalModelCompatibility(unittest.TestCase):
                     env.close()
 
 
+class TestSideRoomObservationParity(unittest.TestCase):
+    """Entering a real side room must expose both room blocks and active enemies (not blank zeros)."""
+
+    def test_real_side_room_shows_blocks_and_enemies(self):
+        from experiments.play_real import stage_env
+        from experiments.fake_levels import gym_maker, level as levels, nose_room
+        from src import state as states
+
+        cfg = {
+            "view": {"style": "map", "enemies": True, "enemy_kinds": 2, "start_door": "solid"},
+            "frames_seen": 3,
+            "buttons": "full",
+            "frames_per_step": 4,
+            "judge_stage": 1,
+        }
+        env, _ = stage_env(cfg)
+        try:
+            from src.emulator import Emulator
+            env.emulator.close()
+            env.emulator = Emulator()
+            env.plain_step = env.emulator.step
+            levels.to_layout(env.emulator)
+            levels.install(env.emulator, gym_maker.to_screens(gym_maker.make_level("flat", 0)), keep_exit=False)
+            levels._poke(env.emulator, nose_room.DOOR_LIST, bytes([0, 0, nose_room.DOOR_WHERE, nose_room.ROOM, 0xFF]))
+            levels._poke(env.emulator, levels.DOORS, nose_room.DOOR_LIST.to_bytes(2, "little"))
+            env.emulator.step((), levels.PLAY_BEGINS - levels.LAYOUT_ARRIVES)
+            env._begin()
+            entered = False
+            saw_blocks = False
+            saw_enemies = False
+            for _ in range(90):
+                in_room = int(env.emulator.memory()[0][0x3B]) != 0
+                action = [1, 0, 0, 0] if not in_room else [0, 0, 0, 0]  # LEFT into door, then idle
+                obs, _, done, stopped, _ = env.step(action)
+                if int(env.emulator.memory()[0][0x3B]) != 0 and env.reading.status == states.PLAYING:
+                    entered = True
+                    if obs["map"][0].sum() > 20 and obs["map"][2].sum() >= 1:
+                        saw_blocks = True
+                    if obs["enemies"].sum() > 0:
+                        saw_enemies = True
+                    if saw_blocks and saw_enemies:
+                        break
+                if done or stopped:
+                    break
+            self.assertTrue(entered, "failed to enter side room during parity test")
+            self.assertTrue(saw_blocks, "real side room map was blank (missing solid walls/door)")
+            self.assertTrue(saw_enemies, "real side room enemy radar was blank")
+        finally:
+            env.close()
+
+
+class TestObsV2AndMapV2(unittest.TestCase):
+    """Verify obs_version 2, clean discrete actions, and compact MapExtractorV2 across gym and real stages."""
+
+    def test_v2_gym_and_real_observation_parity_and_compact_network(self):
+        import torch
+        from stable_baselines3 import PPO
+        from experiments.play_real import stage_env
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_gym.map_network import MapExtractorV2
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 2, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"flat": 1}
+
+        genv = GymEnv(cfg)
+        try:
+            gobs, _ = genv.reset(seed=0)
+            self.assertEqual(gobs["map"].shape, (10, 18, 16))
+            self.assertEqual(gobs["numbers"].shape, (10,))
+            self.assertEqual(gobs["entities"].shape, (12, 7))
+            self.assertEqual(genv.action_space.n, 19)
+
+            model = PPO("MultiInputPolicy", genv, device="cpu", policy_kwargs={"features_extractor_class": MapExtractorV2})
+            n_params = sum(p.numel() for p in model.policy.parameters())
+            self.assertLess(n_params, 600_000, f"MapExtractorV2 should stay compact (<600K params), got {n_params}")
+            act, _ = model.predict(gobs, deterministic=True)
+            gobs2, _, _, _, _ = genv.step(act)
+            self.assertEqual(gobs2["map"].shape, (10, 18, 16))
+        finally:
+            genv.close()
+
+        for stage in (1, 2):
+            renv, _ = stage_env(dict(cfg, judge_stage=stage))
+            try:
+                robs, _ = renv.reset(seed=100)
+                self.assertEqual(robs["map"].shape, (10, 18, 16))
+                self.assertEqual(robs["numbers"].shape, (10,))
+                self.assertEqual(robs["entities"].shape, (12, 7))
+                act, _ = model.predict(robs, deterministic=True)
+                robs2, _, _, _, _ = renv.step(act)
+                self.assertEqual(robs2["map"].shape, (10, 18, 16))
+            finally:
+                renv.close()
+
+
 if __name__ == "__main__":
     unittest.main()

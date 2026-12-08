@@ -107,6 +107,7 @@ pools:
   - 040-hearts
   - 041-low_health
   - 042-real_stage
+  - 043-v2_bc_init
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -221,6 +222,7 @@ pools:
   - 040-hearts
   - 041-low_health
   - 042-real_stage
+  - 043-v2_bc_init
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -258,6 +260,7 @@ pools:
   - 040-hearts
   - 041-low_health
   - 042-real_stage
+  - 043-v2_bc_init
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -294,6 +297,7 @@ pools:
   - 040-hearts
   - 041-low_health
   - 042-real_stage
+  - 043-v2_bc_init
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -329,6 +333,7 @@ pools:
   - 040-hearts
   - 041-low_health
   - 042-real_stage
+  - 043-v2_bc_init
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing

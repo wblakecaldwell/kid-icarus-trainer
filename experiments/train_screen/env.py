@@ -23,6 +23,28 @@ from src.constants import constant
 from src.emulator import Emulator
 
 ACTIONS = [(), ("LEFT",), ("RIGHT",), ("A",), ("LEFT", "A"), ("RIGHT", "A"), ("B",), ("UP", "B")]
+# Clean discrete action set (19 valid NES combinations: excludes invalid DOWN+A crouch-cancels-jump combos).
+CLEAN_ACTIONS = [
+    (),
+    ("LEFT",),
+    ("RIGHT",),
+    ("DOWN",),
+    ("A",),
+    ("LEFT", "A"),
+    ("RIGHT", "A"),
+    ("B",),
+    ("LEFT", "B"),
+    ("RIGHT", "B"),
+    ("UP", "B"),
+    ("LEFT", "UP", "B"),
+    ("RIGHT", "UP", "B"),
+    ("A", "B"),
+    ("LEFT", "A", "B"),
+    ("RIGHT", "A", "B"),
+    ("UP", "A", "B"),
+    ("LEFT", "UP", "A", "B"),
+    ("RIGHT", "UP", "A", "B"),
+]
 # Full controller action space: 4 factored choices, 36 combinations (Start/Select excluded).
 # Start and Select are left out. ACTIONS above is the earlier set of eight, which older players use.
 SIDEWAYS, UP_OR_DOWN = ((), ("LEFT",), ("RIGHT",)), ((), ("UP",), ("DOWN",))
@@ -118,12 +140,19 @@ NEAR_AND_FAR = {"two": two_views, "wide": wide_views, "wide-full": wide_full_vie
 
 
 def map_spaces(view=None):
-    """Observation spaces for the structured "map" view (block_map.py + optional enemy_list.py)."""
+    """Observation spaces for the structured "map" view (v1 legacy or v2 stage-agnostic)."""
     from experiments.train_screen import block_map, enemy_list
+    view = view or {}
+    if view.get("obs_version", 1) >= 2:
+        return {
+            "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V2, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
+            "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS_V2,), np.float32),
+            "entities": gym.spaces.Box(-1.0, 1.0, (enemy_list.MOST, enemy_list.ENTITY_FEATURES_V2), np.float32),
+        }
     spaces = {"map": gym.spaces.Box(0, 1, (len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8),
               "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS,), np.float32)}
-    if (view or {}).get("enemies"):
-        spaces["enemies"] = gym.spaces.Box(-1.0, 1.0, (enemy_list.count((view or {}).get("enemy_kinds", 1)),), np.float32)
+    if view.get("enemies"):
+        spaces["enemies"] = gym.spaces.Box(-1.0, 1.0, (enemy_list.count(view.get("enemy_kinds", 1)),), np.float32)
     return spaces
 NEAR_SHAPES = {"two": (NEAR_ABOVE + NEAR_BELOW, 2 * NEAR_SIDE), "wide": (NEAR_ABOVE + NEAR_BELOW, 2 * NEAR_SIDE),
                "wide-full": (WIDE_ABOVE + WIDE_BELOW, 2 * WIDE_SIDE)}
@@ -177,9 +206,14 @@ class ScreenEnv(gym.Env):
             pictures = {"screen": gym.spaces.Box(0, 255, (seen * layers, height, width), np.uint8)}
         self.observation_space = gym.spaces.Dict(
             pictures if self.map_view else {**pictures, "numbers": gym.spaces.Box(0.0, 1.0, (2,), np.float32)})
-        self.full_buttons = config.get("buttons", "eight") == "full"
-        self.action_space = (gym.spaces.MultiDiscrete(FULL_CHOICES) if self.full_buttons
-                             else gym.spaces.Discrete(len(ACTIONS)))
+        self.buttons_mode = config.get("buttons", "eight")
+        self.full_buttons = self.buttons_mode == "full"
+        if self.buttons_mode == "full":
+            self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
+        elif self.buttons_mode == "clean":
+            self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS))
+        else:
+            self.action_space = gym.spaces.Discrete(len(ACTIONS))
         # Optional practice bands: sample snapshot starts inside chosen stage height intervals.
         self.practice = []
         if self.bank and starts_of(config).get("practice_share", 0.0) > 0:
@@ -194,7 +228,10 @@ class ScreenEnv(gym.Env):
 
     def held(self, action):
         """The buttons a choice of the player's means."""
-        if not self.full_buttons:
+        mode = getattr(self, "buttons_mode", "full" if self.full_buttons else "eight")
+        if mode == "clean":
+            return CLEAN_ACTIONS[int(action)]
+        if mode != "full":
             return ACTIONS[int(action)]
         sideways, up_or_down, jump, shoot = (int(choice) for choice in action)
         return SIDEWAYS[sideways] + UP_OR_DOWN[up_or_down] + (("A",) if jump else ()) + (("B",) if shoot else ())
@@ -238,20 +275,54 @@ class ScreenEnv(gym.Env):
         return layer
 
     def _map(self, full):
-        """The map view: the blocks round Pit and six numbers, no pictures (block_map.py)."""
+        """The map view: the blocks round Pit and scalar state features, no pictures (block_map.py)."""
+        from dataclasses import replace
         reading = self.reading
         if getattr(self, "blocks_stage", None) != reading.stage:   # a new stage, or a new attempt (see _begin)
             self.blocks, self.blocks_stage = block_map.stage_blocks(self.emulator, self.config["view"].get("start_door", "door")), reading.stage
+            self._room_blocks_cache = (None, None)
         before = getattr(self, "last_seen", None) or reading
         self.last_seen = reading
-        if self.away_from is not None or reading.status != states.PLAYING:   # in a side room the stage's map is not where he is
+        mem0 = self.emulator.memory()[0]
+        in_room = (not getattr(self, "room", False)) and (self.away_from is not None or int(mem0[0x3B]) != 0)
+        if reading.status != states.PLAYING:
             shown = np.zeros((len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8)
+            obs_reading, obs_before = reading, before
+        elif in_room:
+            # Side room: decode active room layout from pointer 0x0049..0x004A with room-relative height=0,
+            # matching GymEnv._reset_room() so trained side-room combat/exit skills transfer directly.
+            ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
+            cached_ptr, cached_blocks = getattr(self, "_room_blocks_cache", (None, None))
+            if cached_ptr != ptr or cached_blocks is None:
+                cached_blocks = block_map.room_blocks(self.emulator, ptr=ptr, door_open=True)
+                self._room_blocks_cache = (ptr, cached_blocks)
+            obs_reading = replace(reading, height=0)
+            obs_before = replace(before, height=0)
+            room_stood = np.zeros((block_map.MAP_ROWS, block_map.COLUMNS), bool)
+            shown = block_map.layers(cached_blocks, room_stood, obs_reading)
         else:
+            obs_reading, obs_before = reading, before
             shown = block_map.layers(self.blocks, self.stood, reading)
-        seen = {"map": shown, "numbers": block_map.numbers(reading, before, full)}
-        if self.config["view"].get("enemies"):   # the enemies near him (enemy_list.py, log run 99)
+        obs_version = self.config.get("view", {}).get("obs_version", 1)
+        if obs_version >= 2:
             from experiments.train_screen import enemy_list
-            playing = self.away_from is None and reading.status == states.PLAYING
+            ram = enemy_list.ram(self.emulator)
+            playing = reading.status == states.PLAYING
+            now = enemy_list.enemies(ram) if playing else {}
+            prev = getattr(self, "enemies_before", None)
+            arrs = enemy_list.arrows(ram) if playing else []
+            in_any_room = in_room or bool(getattr(self, "room", False))
+            seen = {
+                "map": block_map.layers_v2(shown, now, prev, arrs),
+                "numbers": block_map.numbers_v2(obs_reading, ram, full, in_room=in_any_room),
+                "entities": enemy_list.entities_v2(now, prev),
+            }
+            self.enemies_before = now if playing else None
+            return seen
+        seen = {"map": shown, "numbers": block_map.numbers(obs_reading, obs_before, full)}
+        if self.config["view"].get("enemies"):   # the enemies near him (enemy_list.py)
+            from experiments.train_screen import enemy_list
+            playing = reading.status == states.PLAYING
             now = enemy_list.enemies(enemy_list.ram(self.emulator)) if playing else {}
             seen["enemies"] = enemy_list.numbers(now, getattr(self, "enemies_before", None), self.config["view"].get("enemy_kinds", 1))
             self.enemies_before = now if playing else None

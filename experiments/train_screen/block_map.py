@@ -57,6 +57,8 @@ BLOCK, SCREEN = 16, 240
 FEET = 6            # his altitude reads this many pixels above the top of the block he stands on (generate.standing_altitude)
 MOST_MOVE = 8       # pixels a step, for scaling his movement
 NUMBERS = 6
+NUMBERS_V2 = 10
+LAYERS_V2 = 10      # 5 terrain layers + enemy_presence, enemy_vx, enemy_vy, heart_presence, arrow_presence
 
 
 def kind_of(block, start_door="door"):
@@ -124,6 +126,43 @@ def stage_blocks(emulator, start_door="door"):
     return np.concatenate(screens) if screens else np.zeros((0, COLUMNS), np.uint8)
 
 
+def room_blocks(emulator, ptr=None, door_open=True):
+    """Decode the active side room's 15x16 block grid from cartridge RAM (pointer at 0x0049..0x004A)."""
+    memory = Memory(emulator)
+    if ptr is None:
+        ptr = memory[0x0049] | (memory[0x004A] << 8)
+    if not (0x6000 <= ptr < 0x7FF0):
+        return np.zeros((levels.ROWS, COLUMNS), np.uint8)
+    pieces = {}
+
+    def piece_rows(piece):
+        if piece not in pieces:
+            address = memory[levels.PIECES + 2 * piece] | (memory[levels.PIECES + 2 * piece + 1] << 8)
+            rows = []
+            while memory[address] != 0xFF:
+                count = memory[address]
+                rows.append([memory[address + 1 + index] for index in range(count)])
+                address += 1 + count
+            pieces[piece] = rows
+        return pieces[piece]
+
+    cells = np.zeros((levels.ROWS, COLUMNS), np.uint8)
+    address = ptr + 1
+    guard = 0
+    while address + 2 < 0x8000 and memory[address] != 0xFD and guard < 64:
+        where, piece = memory[address], memory[address + 1]
+        for down, row in enumerate(piece_rows(piece)):
+            for across, block in enumerate(row):
+                if (where >> 4) + down < levels.ROWS and (where & 15) + across < COLUMNS:
+                    kind = kind_of(block, "door")
+                    if kind == DOOR and not door_open:
+                        kind = SOLID
+                    cells[(where >> 4) + down, (where & 15) + across] = kind
+        address += 3
+        guard += 1
+    return cells[::-1]
+
+
 def feet(reading):
     """His feet: altitude in pixels above the stage's bottom, and across in pixels (the middle of him)."""
     return reading.height + SCREEN - reading.y - FEET, reading.x + 4
@@ -164,3 +203,58 @@ def numbers(reading, before, health_full):
         (up - reading.height) / SCREEN * 2 - 1,
         min(reading.health, health_full) / health_full * 2 - 1,
     ], np.float32), -1, 1)
+
+
+def numbers_v2(reading, ram, health_full, in_room=False):
+    """10-float v2 body state: sub-tile offset, hardware vx/vy, screen-bottom clearance,
+    health, facing direction, grounded flag, invincibility timer, and side-room flag."""
+    up, across = feet(reading)
+    raw_vx = int(ram[0x1C])
+    vx = raw_vx - 256 if raw_vx >= 128 else raw_vx
+    raw_vy = int(ram[0x1D])
+    vy = raw_vy - 256 if raw_vy >= 128 else raw_vy
+    facing = 1.0 if raw_vx < 128 else -1.0
+    grounded = 1.0 if int(ram[0x1E]) == 0 else -1.0
+    iframes = min(int(ram[0x728]), 60) / 60.0
+    return np.clip(np.array([
+        (across % BLOCK) / (BLOCK - 1) * 2 - 1,
+        (up % BLOCK) / (BLOCK - 1) * 2 - 1,
+        vx / 8.0,
+        vy / 24.0,
+        (up - reading.height) / SCREEN * 2 - 1,
+        min(reading.health, health_full) / health_full * 2 - 1,
+        facing,
+        grounded,
+        iframes * 2.0 - 1.0,
+        1.0 if in_room else -1.0,
+    ], np.float32), -1.0, 1.0)
+
+
+def layers_v2(base_layers, now_enemies, before_enemies, arrows):
+    """Build 10-channel float32 map: 5 terrain layers + 5 stage-agnostic spatial entity channels.
+
+    Channels 5..9: hostile presence, hostile rel vx, hostile rel vy, heart presence, Pit arrow presence.
+    """
+    out = np.zeros((LAYERS_V2, MAP_ROWS, COLUMNS), np.float32)
+    out[:5] = base_layers.astype(np.float32)
+    from experiments.train_screen import enemy_list
+    for base, (kind, across, down) in now_enemies.items():
+        col = int(round(PIT_COLUMN + across / BLOCK)) % COLUMNS
+        row = int(round(PIT_ROW + down / BLOCK))
+        if not (0 <= row < MAP_ROWS):
+            continue
+        if kind == enemy_list.HEART:
+            out[8, row, col] = 1.0
+        else:
+            out[5, row, col] = 1.0
+            if before_enemies and base in before_enemies and before_enemies[base][0] == kind:
+                vx = np.clip((across - before_enemies[base][1]) / 8.0, -1.0, 1.0)
+                vy = np.clip((down - before_enemies[base][2]) / 8.0, -1.0, 1.0)
+                out[6, row, col] = vx
+                out[7, row, col] = vy
+    for across, down in arrows:
+        col = int(round(PIT_COLUMN + across / BLOCK)) % COLUMNS
+        row = int(round(PIT_ROW + down / BLOCK))
+        if 0 <= row < MAP_ROWS:
+            out[9, row, col] = 1.0
+    return out

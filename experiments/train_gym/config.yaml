@@ -2,16 +2,19 @@
 # Experiment configuration for PPO training.
 
 seed: 0
-workers: 14                 # game processes feeding one learner (D-001); a few cores are left free
-device: mps                 # the Mac's graphics chip; "cpu" also works
+workers: 14                 # game processes feeding one learner; a few cores are left free
+device: mps                 # Apple GPU ("cpu" also works)
+save_every_minutes: 15      # checkpoint cadence in minutes
 frames_per_step: 4          # the player chooses buttons once every 4 frames
 buttons: full               # full 36-combination controller action space (including crouch)
 frames_seen: 3              # how many recent pictures the player is shown, so it can see movement
+sticky_action_prob: 0.0     # optional probability of repeating the previous action during training (reactive skill)
+arch: map                   # "map" (v1 legacy) or "map_v2" (compact residual conv + DeepSets for obs_version 2)
 view:
-  style: two                # the near and far pictures centred on Pit, as experiments 006 to 016 saw them. "wide":
-                            # the near picture covers four times the area at half detail (from experiment 017)
-  enemies: false            # map view only: the list of the 12 nearest enemies beside the map (log run 99)
-  enemy_kinds: 2            # 2: the list has switches for the noses (106) and hearts (107); 1, players before log run 118
+  style: two                # "two", "wide", "wide-full", or "map"
+  obs_version: 1            # 1: legacy 5-layer map + 6 scalars + sorted enemy list; 2: 10-layer spatial map + 10 scalars + entity set
+  enemies: false            # map view v1 only: list of 12 nearest enemies beside the map
+  enemy_kinds: 2            # map view v1 only: 2 adds switches for noses (106) and hearts (107)
   start_door: solid         # map view only: closed start door on Stage 1 renders as solid wall.
                             # Runs before 021 omit start_door and see it as a door.
 
@@ -101,6 +104,7 @@ reward:
 
 ppo:
   learning_rate: 0.00025
+  lr_end: 0.0               # if > 0, linearly anneal learning rate from learning_rate down to lr_end over the run
   n_steps: 256
   batch_size: 896
   n_epochs: 4
@@ -108,3 +112,4 @@ ppo:
   gae_lambda: 0.95
   clip_range: 0.2
   ent_coef: 0.01
+  bc_init: ""               # optional path to a BC-pretrained weights file to initialize policy before PPO

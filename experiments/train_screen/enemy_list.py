@@ -84,6 +84,42 @@ def numbers(now, before, version=1):
     return out.reshape(-1)
 
 
+ENTITY_FEATURES_V2 = 7
+
+
+def arrows(memory):
+    """Return list of (across_gap, down_gap) for active Pit arrows/projectiles (kind >= 128)."""
+    pit_y, pit_x = memory[0x720], memory[0x723]
+    found = []
+    for base in TABLE:
+        kind = memory[base + 1]
+        if base in NOT_ENEMIES or memory[base] in EMPTY or kind < 128:
+            continue
+        found.append((_gap(memory[base + 3], pit_x), int(memory[base]) - (int(pit_y) - 4)))
+    return found
+
+
+def entities_v2(now, before):
+    """Stage-agnostic permutation-invariant entity array of shape (MOST, 7) in [-1, 1].
+
+    Each row: [present, across/128, down/120, rel_vx/8, rel_vy/8, is_heart, is_hostile].
+    """
+    out = np.zeros((MOST, ENTITY_FEATURES_V2), np.float32)
+    nearest = sorted(now.items(), key=lambda item: max(abs(item[1][1]), abs(item[1][2])))[:MOST]
+    for place, (base, (kind, across, down)) in enumerate(nearest):
+        out[place, 0] = 1.0
+        out[place, 1] = np.clip(across / 128.0, -1.0, 1.0)
+        out[place, 2] = np.clip(down / 120.0, -1.0, 1.0)
+        if before and base in before and before[base][0] == kind:
+            out[place, 3] = np.clip((across - before[base][1]) / 8.0, -1.0, 1.0)
+            out[place, 4] = np.clip((down - before[base][2]) / 8.0, -1.0, 1.0)
+        if kind == HEART:
+            out[place, 5] = 1.0
+        else:
+            out[place, 6] = 1.0
+    return out
+
+
 # The hit test the game's code uses for many enemies (0xDA09, log run 97): a hit when the across gap is under
 # HIT_ACROSS and the down gap (as measured here) under HIT_DOWN. Drawn as two boxes, one round his point and one
 # round each enemy's, each half those sizes each way, which overlap exactly when the test says hit. Not checked

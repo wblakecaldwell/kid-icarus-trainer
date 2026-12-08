@@ -33,8 +33,8 @@ import numpy as np
 from experiments.fake_levels import gym_maker, gym_prove, level as levels, nose_room
 from experiments.train_gym.pool import POOLS, pool_names
 from experiments.train_gym.pay import CLEARED, ENDS, Pay, platform_under
-from experiments.train_screen.env import (FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS, NEAR_AND_FAR,
-                                          NEAR_SHAPES, ScreenEnv, map_spaces)
+from experiments.train_screen.env import (CLEAN_ACTIONS, FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS,
+                                          NEAR_AND_FAR, NEAR_SHAPES, ScreenEnv, map_spaces)
 from src import state as states
 from src.emulator import Emulator
 
@@ -120,8 +120,8 @@ class ReadyStarts:
 class GymEnv(ScreenEnv):
     def __init__(self, config):
         gym.Env.__init__(self)
-        if (config["view"]["style"] not in NEAR_AND_FAR and config["view"]["style"] != "map") or config["buttons"] != "full":
-            raise SystemExit(f"the gym is built for the views {', '.join(NEAR_AND_FAR)} and map, and the full set of buttons")
+        if (config["view"]["style"] not in NEAR_AND_FAR and config["view"]["style"] != "map") or config["buttons"] not in ("full", "clean"):
+            raise SystemExit(f"the gym is built for the views {', '.join(NEAR_AND_FAR)} and map, and buttons 'full' or 'clean'")
         self.config = config
         self.emulator = Emulator()
         self.plain_step = self.emulator.step  # kept apart: the video recorders wrap emulator.step to film every frame
@@ -144,19 +144,23 @@ class GymEnv(ScreenEnv):
         self.emulator.load(self.layout)   # the first world's enemy bytes, as the game holds them (log run 100)
         self.world_enemies = [levels._peek(self.emulator, address, WORLD_SCREENS) for address in levels.ENEMY_TABLES]
         self.map_view = config["view"]["style"] == "map"
-        self.two, self.full_buttons = not self.map_view, True
+        self.buttons_mode = config["buttons"]
+        self.two, self.full_buttons = not self.map_view, (self.buttons_mode == "full")
+        self.sticky_action_prob = float(config.get("sticky_action_prob", 0.0))
+        self._last_action = None
         seen = config["frames_seen"]
         self.pictures = deque(maxlen=seen)
         self.observation_space = gym.spaces.Dict(map_spaces(config["view"])) if self.map_view else gym.spaces.Dict({
             "near": gym.spaces.Box(0, 255, (seen * 3, *NEAR_SHAPES[config["view"]["style"]]), np.uint8),
             "far": gym.spaces.Box(0, 255, (seen + 1, FAR_ROWS, FAR_COLUMNS), np.uint8),  # the last layer is "been here"
             "numbers": gym.spaces.Box(0.0, 1.0, (2,), np.float32)})
-        self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
+        self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS)) if self.buttons_mode == "clean" else gym.spaces.MultiDiscrete(FULL_CHOICES)
 
     def reset(self, *, seed=None, options=None):
         """Begin an attempt. options may fix the "kind", the "seed" and the "start" (a place in the level's list of floors)."""
         gym.Env.reset(self, seed=seed)
         options = options or {}
+        self._last_action = None
         self.room = self._nose_room(options)
         if self.room:
             return self._reset_room()
@@ -495,6 +499,9 @@ class GymEnv(ScreenEnv):
         return self._observe(), reward, ended in ENDS or ended == "left", ended not in (None, *ENDS, "left"), info
 
     def step(self, action):
+        if self.sticky_action_prob > 0.0 and self._last_action is not None and self.np_random.random() < self.sticky_action_prob:
+            action = self._last_action
+        self._last_action = action
         if self.room:
             return self._step_room(action)
         self.emulator.step(self.held(action), self.config["frames_per_step"])

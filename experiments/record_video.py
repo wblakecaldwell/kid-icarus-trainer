@@ -76,7 +76,20 @@ def map_picture(observation):
             box[1:, 1:] = colour
     top, left = block_map.PIT_ROW * MAP_BOX, block_map.PIT_COLUMN * MAP_BOX
     out[top + 6:top + MAP_BOX - 5, left + 7:left + MAP_BOX - 6] = 255
-    if "enemies" in observation:   # the enemy list (enemy_list.py, log run 99): a red square at each enemy's gap from him
+    if "entities" in observation:  # obs_version 2: stage-agnostic entity set (present, across, down, vx, vy, is_heart, is_hostile)
+        from experiments.train_screen import enemy_list
+        for present, across, down, _vx, _vy, is_heart, _is_hostile in np.asarray(observation["entities"]):
+            if present < 0.5:
+                continue
+            x = int(left + MAP_BOX / 2 + across * 128 / 16 * MAP_BOX) % (columns * MAP_BOX)
+            y = int(top + MAP_BOX / 2 + down * 120 / 16 * MAP_BOX)
+            half_x = int(enemy_list.HIT_ACROSS / 2 / 16 * MAP_BOX)
+            half_y = int(enemy_list.HIT_DOWN / 2 / 16 * MAP_BOX)
+            colour = (40, 220, 40) if is_heart > 0.5 else (230, 40, 40)
+            if half_y <= y < rows * MAP_BOX - half_y:
+                out[y - half_y:y + half_y, max(0, x - half_x):x + half_x][[0, -1], :] = colour
+                out[y - half_y:y + half_y, max(0, x - half_x):x + half_x][:, [0, -1]] = colour
+    elif "enemies" in observation:   # obs_version 1 enemy list
         from experiments.train_screen import enemy_list
         listed = np.asarray(observation["enemies"]).reshape(enemy_list.MOST, -1)
         heart = (5 + enemy_list.KINDS_BY_VERSION[2].index(enemy_list.HEART)) if listed.shape[1] == enemy_list.each(2) else None
