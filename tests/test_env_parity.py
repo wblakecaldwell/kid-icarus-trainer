@@ -230,5 +230,51 @@ class TestObsV2AndMapV2(unittest.TestCase):
                 renv.close()
 
 
+class TestGymSafetyAndDecoyDoors(unittest.TestCase):
+    """Verify enemies.lowest_health and procedural decoy_doors in GymEnv."""
+
+    def test_enemy_climb_randomized_low_health_and_decoy_doors(self):
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_screen import block_map
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 2, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"long-jumps": 1}
+        cfg["starts"] = {"true_start_share": 1.0, "settle_frames": 20}
+        cfg["enemies"] = {"share": 1.0, "lowest_health": 2}
+        cfg["decoy_doors"] = {"share": 1.0, "max_count": 2, "penalty": 0.5}
+
+        env = GymEnv(cfg)
+        try:
+            healths = set()
+            saw_decoys = False
+            for seed in range(12):
+                obs, _ = env.reset(seed=seed)
+                hp = env.reading.health
+                self.assertGreaterEqual(hp, 2)
+                self.assertLessEqual(hp, 7)
+                self.assertEqual(env.pay.health_lost, 0)
+                healths.add(hp)
+                if env.decoy_doors:
+                    saw_decoys = True
+                    self.assertLessEqual(len(env.decoy_doors), 2)
+                    exit_row = env.level.platforms[-1].row
+                    for (r_bot, col), (r_top, col2) in env.decoy_doors:
+                        self.assertEqual(col, col2)
+                        self.assertLess(r_top, exit_row)
+                        self.assertEqual(env.blocks[r_bot, col], block_map.DOOR)
+                        self.assertEqual(env.blocks[r_top, col], block_map.DOOR)
+                # Ensure stepping works cleanly with decoy_doors enabled.
+                obs2, _, _, _, _ = env.step(0)
+                self.assertEqual(obs.keys(), obs2.keys())
+            self.assertTrue(any(h < 7 for h in healths), f"expected randomized health < 7, got {sorted(healths)}")
+            self.assertTrue(saw_decoys, "expected at least one episode with procedural decoy doors")
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()

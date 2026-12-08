@@ -203,6 +203,10 @@ class GymEnv(ScreenEnv):
         self._mark_block()
         self.pay = Pay(level, self.pay_settings(), self.reading, reached)
         self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads this level's blocks afresh
+        self.decoy_doors = []
+        self._decoy_hit = set()
+        if self.map_view and not self.battle:
+            self._place_decoy_doors(level, reached)
         limit = self.config["time_limit"]
         frames_left = max(limit["times_proof"] * (line["frames"] - frame), limit["least_seconds"] * FRAMES_A_SECOND)
         if self.battle:
@@ -254,6 +258,50 @@ class GymEnv(ScreenEnv):
         for address, table in zip(levels.ENEMY_TABLES, self.world_enemies):
             levels._poke(self.emulator, address, [table[screen] for screen in chosen]
                          + [0] * (levels.STAGE_LIST_ROOM - level.screens))
+        full = self.config["reward"]["full_health"]
+        lowest = int(self.config.get("enemies", {}).get("lowest_health", full))
+        if not getattr(self, "battle", False) and lowest < full:
+            lowest = max(1, min(lowest, full))
+            health = int(self.np_random.integers(lowest, full + 1))
+            self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+
+    def _place_decoy_doors(self, level, reached):
+        """Optionally place 1..max_count non-exit decoy doors in the map view on mid-stage floors.
+
+        With decoy_doors.share at 0 no random number is drawn, preserving older runs.
+        """
+        decoy_cfg = self.config.get("decoy_doors", {})
+        share = float(decoy_cfg.get("share", 0.0))
+        if share <= 0.0 or self.np_random.random() >= share:
+            return
+        from experiments.train_screen import block_map
+        exit_row = level.platforms[-1].row
+        start_row = level.floors[reached].row if reached < len(level.floors) else 0
+        candidates = [
+            f for f in level.floors[reached + 1:]
+            if f.row > start_row + 1 and f.row + 3 < exit_row
+        ]
+        if not candidates:
+            return
+        max_count = max(1, int(decoy_cfg.get("max_count", 2)))
+        count = int(self.np_random.integers(1, min(max_count, len(candidates)) + 1))
+        chosen_idx = self.np_random.choice(len(candidates), size=count, replace=False)
+        blocks = block_map.stage_blocks(self.emulator, self.config["view"].get("start_door", "door")).copy()
+        n_rows, n_cols = blocks.shape
+        placed = []
+        for idx in chosen_idx:
+            floor = candidates[int(idx)]
+            col = int(floor.column + self.np_random.integers(0, floor.floor.width)) % n_cols
+            r_bot, r_top = floor.row + 1, floor.row + 2
+            if 0 <= r_bot < n_rows and 0 <= r_top < n_rows:
+                blocks[r_bot, col] = block_map.DOOR
+                blocks[r_top, col] = block_map.DOOR
+                placed.append(((r_bot, col), (r_top, col)))
+        if placed:
+            self.blocks = blocks
+            self.blocks_stage = self.reading.stage
+            self._room_blocks_cache = (None, None)
+            self.decoy_doors = placed
 
     def _heart_count(self):
         """The hearts Pit holds, as the screen shows them (0x14A: 30 read with ♥030 on the screen, log run 118)."""
@@ -444,6 +492,8 @@ class GymEnv(ScreenEnv):
         picture = self._picture()
         self.pictures.extend([picture] * self.pictures.maxlen)
         self.away_from = None
+        self.decoy_doors = []
+        self._decoy_hit = set()
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
         self.blocks, self.blocks_stage = nose_room.blocks(self.emulator, self.room_layout, False), self.reading.stage
@@ -525,6 +575,14 @@ class GymEnv(ScreenEnv):
         self.steps += 1
         reward = self.pay.after(reading)
         reward += self._hearts_paid()
+        if getattr(self, "decoy_doors", None):
+            penalty = float(self.config.get("decoy_doors", {}).get("penalty", 0.0))
+            if penalty > 0.0 and reading.status == states.PLAYING:
+                across, up = self._block(reading)
+                for idx, cells in enumerate(self.decoy_doors):
+                    if idx not in self._decoy_hit and (up, across) in cells:
+                        self._decoy_hit.add(idx)
+                        reward -= penalty
         if getattr(self, "real", False):
             self.since_progress += 1
             reward += self._real_height_paid(before, reading)

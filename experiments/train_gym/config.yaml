@@ -29,6 +29,13 @@ pool: sample
 # bytes of a first-world screen chosen at random (D-033); 0 is none, as every run before 025. Proofs are without (D-037).
 enemies:
   share: 0.0
+  lowest_health: 7          # starting health drawn uniformly from [lowest_health, full_health] on enemy climbs; 7 = always full
+
+# Procedural non-exit decoy doors on mid-stage gym floors/walls so Pit learns not to mistake mid-stage doors for the +5 exit.
+decoy_doors:
+  share: 0.0
+  max_count: 2
+  penalty: 0.0              # optional one-time detour penalty if Pit steps directly onto a decoy door cell
 
 # Battle arena drills: walled levels with high-density first-world enemy spawns,
 # fixed duration, kill rewards (uncapped), hit penalty, and no floor/door rewards. 0 disables.
