@@ -284,7 +284,8 @@ class ScreenEnv(gym.Env):
         before = getattr(self, "last_seen", None) or reading
         self.last_seen = reading
         mem0 = self.emulator.memory()[0]
-        in_room = (not getattr(self, "room", False)) and (self.away_from is not None or int(mem0[0x3B]) != 0)
+        ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
+        in_room = (not getattr(self, "room", False)) and (0x77C5 <= ptr < 0x7FF0)
         if reading.status != states.PLAYING:
             shown = np.zeros((len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8)
             obs_reading, obs_before = reading, before
@@ -445,13 +446,16 @@ class ScreenEnv(gym.Env):
             reward += pay["stage_cleared"] * (1 + (health - 1) / (pay["full_health"] - 1))
         elif died:
             reward += pay["death"]
-        elif reading.status == states.PLAYING and before.status == states.PLAYING:
+        elif reading.status == states.PLAYING:
+            mem0 = self.emulator.memory()[0]
+            ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
+            in_side_room = 0x77C5 <= ptr < 0x7FF0
+            if in_side_room and self.away_from is None:
+                self.away_from = before.height
+            elif not in_side_room and self.away_from is not None:
+                self.away_from = None
             jumped = abs(reading.height - before.height) > pay["largest_real_height_step"]
-            if jumped and self.away_from is None:
-                self.away_from = before.height  # gone through a doorway
-            elif jumped and abs(reading.height - self.away_from) <= pay["largest_real_height_step"]:
-                self.away_from = None  # back where he left
-            if not jumped and self.away_from is None:
+            if before.status == states.PLAYING and not jumped and self.away_from is None:
                 self.best = max(self.best, reading.height)
                 if self.altitude(reading) > self.best_altitude:
                     reward += pay["per_pixel_of_new_height"] * (self.altitude(reading) - self.best_altitude)

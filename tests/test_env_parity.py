@@ -181,6 +181,55 @@ class TestSideRoomObservationParity(unittest.TestCase):
         finally:
             env.close()
 
+    def test_side_room_exit_restores_main_stage_observation(self):
+        """Exiting a side room must switch back to main-stage blocks even though RAM 0x3B retains the room ID."""
+        from experiments.play_real import stage_env
+        from experiments.fake_levels import gym_maker, level as levels, nose_room
+        from src import state as states
+        from src.emulator import Emulator
+
+        cfg = {
+            "view": {"style": "map", "obs_version": 2, "enemies": False, "enemy_kinds": 2, "start_door": "solid"},
+            "frames_seen": 3,
+            "buttons": "clean",
+            "frames_per_step": 4,
+            "judge_stage": 1,
+        }
+        env, _ = stage_env(cfg)
+        try:
+            env.emulator.close()
+            env.emulator = Emulator()
+            env.plain_step = env.emulator.step
+            levels.to_layout(env.emulator)
+            levels.install(env.emulator, gym_maker.to_screens(gym_maker.make_level("flat", 0)), keep_exit=False)
+            levels._poke(env.emulator, nose_room.DOOR_LIST, bytes([0, 0, nose_room.DOOR_WHERE, nose_room.ROOM, 0xFF]))
+            levels._poke(env.emulator, levels.DOORS, nose_room.DOOR_LIST.to_bytes(2, "little"))
+            env.emulator.step((), levels.PLAY_BEGINS - levels.LAYOUT_ARRIVES)
+            env._begin()
+            entered = False
+            exited = False
+            for _ in range(180):
+                mem0 = env.emulator.memory()[0]
+                ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
+                in_room = 0x77C5 <= ptr < 0x7FF0
+                # Action 1 = LEFT (enter door), Action 2 = RIGHT (exit door once inside)
+                action = 2 if in_room else 1
+                obs, _, done, stopped, _ = env.step(action)
+                if in_room and env.reading.status == states.PLAYING:
+                    entered = True
+                    self.assertEqual(obs["numbers"][9], 1.0)
+                elif entered and not in_room and env.reading.status == states.PLAYING:
+                    exited = True
+                    self.assertEqual(obs["numbers"][9], -1.0)
+                    self.assertIsNone(env.away_from)
+                    break
+                if done or stopped:
+                    break
+            self.assertTrue(entered, "failed to enter side room")
+            self.assertTrue(exited, "failed to exit side room back to main stage")
+        finally:
+            env.close()
+
 
 class TestObsV2AndMapV2(unittest.TestCase):
     """Verify obs_version 2, clean discrete actions, and compact MapExtractorV2 across gym and real stages."""
