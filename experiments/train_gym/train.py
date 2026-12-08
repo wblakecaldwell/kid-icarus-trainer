@@ -48,15 +48,35 @@ def make_env(config):
 
 class Progress(BaseCallback):
     def __init__(self, seconds, out, frames_per_step, kinds, save_every_seconds=SAVE_EVERY_SECONDS,
-                 lr_start=None, lr_end=0.0):
+                 lr_start=None, lr_end=0.0, critic_warmup_rollouts=0):
         super().__init__()
         self.seconds, self.out, self.frames_per_step, self.kinds = seconds, out, frames_per_step, kinds
         self.save_every_seconds = save_every_seconds
         self.lr_start, self.lr_end = lr_start, lr_end
+        self.critic_warmup_rollouts = int(critic_warmup_rollouts)
+        self.rollout_count = 0
+        self._critic_only = False
         self.episodes = []
+
+    def _set_critic_only(self, enabled):
+        self._critic_only = enabled
+        n_train = 0
+        for name, param in self.model.policy.named_parameters():
+            trainable = (not enabled) or ("value_net" in name)
+            param.requires_grad = trainable
+            if trainable:
+                n_train += param.numel()
+        lr = max(self.lr_start or 3e-4, 3e-4) if enabled else (self.lr_start or 2.5e-4)
+        self.model.lr_schedule = lambda _, cur=lr: cur
+        for pg in self.model.policy.optimizer.param_groups:
+            pg["lr"] = lr
+        mode = f"critic-only warmup ({self.critic_warmup_rollouts} rollouts, lr={lr:.1e})" if enabled else f"full PPO unfreeze (lr={lr:.1e})"
+        print(f"[train] {mode}: {n_train:,} trainable params", flush=True)
 
     def _on_training_start(self):
         self.began = self.saved = time.time()
+        if self.critic_warmup_rollouts > 0:
+            self._set_critic_only(True)
         self.file = open(self.out / "progress.csv", "w", newline="")
         self.writer = csv.writer(self.file)
         self.writer.writerow(["minutes", "steps", "game_hours", "frames_per_second", "attempts", "share_through_door",
@@ -96,7 +116,10 @@ class Progress(BaseCallback):
         self.writer.writerow(row)
         self.file.flush()
         self.attempts_file.flush()
-        if self.lr_end and self.lr_start and self.seconds > 0:
+        self.rollout_count += 1
+        if self._critic_only and self.rollout_count > self.critic_warmup_rollouts:
+            self._set_critic_only(False)
+        if not self._critic_only and self.lr_end and self.lr_start and self.seconds > 0:
             frac = min(1.0, max(0.0, elapsed / self.seconds))
             cur_lr = self.lr_start + frac * (self.lr_end - self.lr_start)
             self.model.lr_schedule = lambda _, lr=cur_lr: lr
@@ -194,10 +217,11 @@ def main():
         from experiments.train_gym.map_network import MapExtractor, MapExtractorV2
         extractor = MapExtractorV2 if config.get("arch") == "map_v2" or config["view"].get("obs_version", 1) >= 2 else MapExtractor
         network = {"policy_kwargs": {"features_extractor_class": extractor}}
-    ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init")}
+    ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init", "critic_warmup_rollouts")}
     lr_start = float(ppo_kwargs["learning_rate"])
     lr_end = float(config["ppo"].get("lr_end", 0.0))
     bc_init = config["ppo"].get("bc_init", "")
+    critic_warmup_rollouts = int(config["ppo"].get("critic_warmup_rollouts", 0))
     save_every = float(config.get("save_every_minutes", 15)) * 60
 
     if config.get("from"):   # carry on from a saved copy of an earlier player, with this run's settings for learning
@@ -218,7 +242,7 @@ def main():
             model.policy.load_state_dict(saved_bc.policy.state_dict())
             print("initialized policy weights from BC checkpoint:", bc_path, flush=True)
     cb = Progress(minutes * 60, out, config["frames_per_step"], kinds, save_every_seconds=save_every,
-                  lr_start=lr_start, lr_end=lr_end)
+                  lr_start=lr_start, lr_end=lr_end, critic_warmup_rollouts=critic_warmup_rollouts)
     model.learn(total_timesteps=10 ** 12, callback=cb)
     model.save(out / "model")
     envs.close()

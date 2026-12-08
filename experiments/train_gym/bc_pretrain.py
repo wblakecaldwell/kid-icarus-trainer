@@ -150,7 +150,7 @@ def main():
     # Create a single dummy GymEnv to instantiate the exact SB3 PPO policy with MapExtractorV2
     dummy_env = GymEnv(dict(config, kinds={kinds[0]: 1}))
     device = config["device"]
-    ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init")}
+    ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init", "critic_warmup_rollouts")}
     model = PPO(
         "MultiInputPolicy",
         dummy_env,

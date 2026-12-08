@@ -113,3 +113,4 @@ ppo:
   clip_range: 0.2
   ent_coef: 0.01
   bc_init: ""               # optional path to a BC-pretrained weights file to initialize policy before PPO
+  critic_warmup_rollouts: 0 # optional number of initial rollouts where only the value head trains (for BC-init runs)
