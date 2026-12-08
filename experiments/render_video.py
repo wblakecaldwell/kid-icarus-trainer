@@ -125,80 +125,83 @@ def render_single(run_ref, copy="model", stage=1, seed=100, view="both", attempt
     return out_path
 
 
-def render_h2h(run_a, run_b, copy_a="model", copy_b="model", stage=1, seed=100, out=None):
-    """Render two models racing side-by-side frame-for-frame on the exact same stage and seed."""
-    dir_a, dir_b = find_run(str(run_a)), find_run(str(run_b))
-    saved_a = yaml.safe_load((dir_a / "config.yaml").read_text())
-    saved_b = yaml.safe_load((dir_b / "config.yaml").read_text())
-    model_a = PPO.load(dir_a / f"{copy_a}.zip", device="cpu")
-    model_b = PPO.load(dir_b / f"{copy_b}.zip", device="cpu")
-    env_a, cfg_a = stage_env(dict(saved_a, judge_stage=stage))
-    env_b, cfg_b = stage_env(dict(saved_b, judge_stage=stage))
-    fps = env_a.emulator.frame_rate()
-    max_px = 2635 if stage == 1 else 3360
-    out_path = Path(out) if out else VIDEOS / f"h2h-{dir_a.name}-vs-{dir_b.name}-stage{stage}-seed{seed}.mp4"
-
+def _record_h2h_pane(run_dir, copy, stage, seed, max_px, color, pane_path):
+    """Record one racer's HUD + game frames sequentially (stable-retro allows one emulator per process)."""
+    saved = yaml.safe_load((run_dir / "config.yaml").read_text())
+    model = PPO.load(run_dir / f"{copy}.zip", device="cpu")
+    env, _ = stage_env(dict(saved, judge_stage=stage))
+    fps = env.emulator.frame_rate()
     encoder = None
+    best_h = 0
+    n_frames = 0
     try:
-        model_a.set_random_seed(seed)
-        model_b.set_random_seed(seed)
-        obs_a, _ = env_a.reset(seed=seed)
-        obs_b, _ = env_b.reset(seed=seed)
-        done_a = done_b = False
-        frames_per_step = cfg_a["frames_per_step"]
-        last_img_a = enlarged(env_a.emulator.screen(), ENLARGE)
-        last_img_b = enlarged(env_b.emulator.screen(), ENLARGE)
-        h_a = h_b = 0
+        model.set_random_seed(seed)
+        obs, _ = env.reset(seed=seed)
+        orig_step = env.emulator.step
 
-        while not (done_a and done_b):
-            act_a = model_a.predict(obs_a, deterministic=False)[0] if not done_a else None
-            act_b = model_b.predict(obs_b, deterministic=False)[0] if not done_b else None
-            # Step frame-by-frame so both panes stay synchronized at 60 fps
-            buf_a, buf_b = [], []
-            if not done_a:
-                orig_a = env_a.emulator.step
-                def cap_a(buttons=(), frames=1):
-                    for _ in range(frames):
-                        orig_a(buttons, 1)
-                        buf_a.append(enlarged(enemy_list.with_boxes(env_a.emulator.screen(), enemy_list.ram(env_a.emulator)), ENLARGE))
-                env_a.emulator.step = cap_a
-                obs_a, _, d1, d2, info_a = env_a.step(act_a)
-                env_a.emulator.step = orig_a
-                h_a = int(env_a.best_altitude - env_a.first_altitude)
-                done_a = bool(d1 or d2)
-            if not done_b:
-                orig_b = env_b.emulator.step
-                def cap_b(buttons=(), frames=1):
-                    for _ in range(frames):
-                        orig_b(buttons, 1)
-                        buf_b.append(enlarged(enemy_list.with_boxes(env_b.emulator.screen(), enemy_list.ram(env_b.emulator)), ENLARGE))
-                env_b.emulator.step = cap_b
-                obs_b, _, d1, d2, info_b = env_b.step(act_b)
-                env_b.emulator.step = orig_b
-                h_b = int(env_b.best_altitude - env_b.first_altitude)
-                done_b = bool(d1 or d2)
-
-            n_frames = max(len(buf_a), len(buf_b), frames_per_step)
-            for idx in range(n_frames):
-                if idx < len(buf_a):
-                    last_img_a = buf_a[idx]
-                if idx < len(buf_b):
-                    last_img_b = buf_b[idx]
-                bar_a = _draw_progress_bar(last_img_a.shape[1], h_a, max_px, env_a.reading.health, 7, (70, 160, 255))
-                bar_b = _draw_progress_bar(last_img_b.shape[1], h_b, max_px, env_b.reading.health, 7, (255, 160, 50))
-                pane_a = np.vstack([bar_a, last_img_a])
-                pane_b = np.vstack([bar_b, last_img_b])
-                frame = beside(pane_a, pane_b)
+        def cap(buttons=(), frames=1):
+            nonlocal encoder, best_h, n_frames
+            for _ in range(frames):
+                orig_step(buttons, 1)
+                img = enlarged(enemy_list.with_boxes(env.emulator.screen(), enemy_list.ram(env.emulator)), ENLARGE)
+                h_now = int(env.best_altitude - env.first_altitude)
+                best_h = max(best_h, h_now)
+                bar = _draw_progress_bar(img.shape[1], best_h, max_px, env.reading.health, 7, color)
+                frame = np.vstack([bar, img])
                 if encoder is None:
-                    encoder = _open_ffmpeg(frame.shape[1], frame.shape[0], fps, out_path)
+                    encoder = _open_ffmpeg(frame.shape[1], frame.shape[0], fps, pane_path)
                 encoder.stdin.write(frame.tobytes())
-        print(f"H2H Stage {stage} (seed {seed}): {dir_a.name}={h_a}px vs {dir_b.name}={h_b}px")
+                n_frames += 1
+
+        env.emulator.step = cap
+        try:
+            while True:
+                action, _ = model.predict(obs, deterministic=False)
+                obs, _, d1, d2, _ = env.step(action)
+                best_h = max(best_h, int(env.best_altitude - env.first_altitude))
+                if d1 or d2:
+                    break
+        finally:
+            env.emulator.step = orig_step
     finally:
-        env_a.close()
-        env_b.close()
+        env.close()
         if encoder is not None:
             encoder.stdin.close()
             encoder.wait()
+    return best_h, n_frames, fps
+
+
+def render_h2h(run_a, run_b, copy_a="model", copy_b="model", stage=1, seed=100, out=None):
+    """Render two models racing side-by-side frame-for-frame on the exact same stage and seed."""
+    dir_a, dir_b = find_run(str(run_a)), find_run(str(run_b))
+    max_px = 2635 if stage == 1 else 3360
+    out_path = Path(out) if out else VIDEOS / f"h2h-{dir_a.name}-vs-{dir_b.name}-stage{stage}-seed{seed}.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    pane_a = out_path.with_suffix(".pane_a.mp4")
+    pane_b = out_path.with_suffix(".pane_b.mp4")
+
+    try:
+        h_a, frames_a, fps = _record_h2h_pane(dir_a, copy_a, stage, seed, max_px, (70, 160, 255), pane_a)
+        h_b, frames_b, _ = _record_h2h_pane(dir_b, copy_b, stage, seed, max_px, (255, 160, 50), pane_b)
+        pad_a = max(0, frames_b - frames_a)
+        pad_b = max(0, frames_a - frames_b)
+        # Pad the shorter pane with its final frame and place both side-by-side with a dark divider.
+        filt = (
+            f"[0:v]tpad=stop={pad_a}:stop_mode=clone,pad=iw+{GAP_PIXELS}:ih:0:0:color=0x181818[a];"
+            f"[1:v]tpad=stop={pad_b}:stop_mode=clone[b];"
+            f"[a][b]hstack=inputs=2[v]"
+        )
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-i", str(pane_a), "-i", str(pane_b),
+            "-filter_complex", filt, "-map", "[v]",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            "-an", str(out_path),
+        ], check=True)
+        print(f"H2H Stage {stage} (seed {seed}): {dir_a.name}={h_a}px ({frames_a}f) vs {dir_b.name}={h_b}px ({frames_b}f)")
+    finally:
+        pane_a.unlink(missing_ok=True)
+        pane_b.unlink(missing_ok=True)
     print(f"wrote {out_path}")
     return out_path
 
