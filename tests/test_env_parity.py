@@ -275,6 +275,31 @@ class TestGymSafetyAndDecoyDoors(unittest.TestCase):
         finally:
             env.close()
 
+    def test_upper_level_generation_and_heavy_enemy_share(self):
+        from experiments.fake_levels import gym_maker
+        from experiments.train_gym.env import GymEnv
+
+        lvl = gym_maker.make_level("upper", 1)
+        self.assertEqual(lvl.screens, 3)
+        self.assertGreaterEqual(len(lvl.floors), 8)
+        self.assertGreaterEqual(lvl.platforms[-1].row, 28)
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 2, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"flat": 1}
+        cfg["enemies"] = {"share": 1.0, "lowest_health": 3, "heavy_share": 0.5}
+        env = GymEnv(cfg)
+        try:
+            obs, _ = env.reset(seed=0)
+            self.assertGreaterEqual(env.reading.health, 3)
+            obs2, _, _, _, _ = env.step(0)
+            self.assertEqual(obs.keys(), obs2.keys())
+        finally:
+            env.close()
+
 
 if __name__ == "__main__":
     unittest.main()

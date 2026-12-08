@@ -254,7 +254,17 @@ class GymEnv(ScreenEnv):
                    and any(table[screen] for table in self.world_enemies)]
         if getattr(self, "battle", False):
             sources = list(self.config["battle"]["sources"])
-        chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+            chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+        else:
+            heavy_share = float(self.config.get("enemies", {}).get("heavy_share", 0.0))
+            if heavy_share > 0.0:
+                heavy_sources = list(self.config.get("battle", {}).get("sources", sources))
+                chosen = [
+                    int(self.np_random.choice(heavy_sources if self.np_random.random() < heavy_share else sources))
+                    for _ in range(level.screens)
+                ]
+            else:
+                chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
         for address, table in zip(levels.ENEMY_TABLES, self.world_enemies):
             levels._poke(self.emulator, address, [table[screen] for screen in chosen]
                          + [0] * (levels.STAGE_LIST_ROOM - level.screens))

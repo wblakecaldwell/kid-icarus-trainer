@@ -223,7 +223,7 @@ def _eval_gym_kind(args):
         real_stage={"share": 0.0},
         nose_room={"share": 0.0},
         battle={"share": 0.0},
-        enemies={"share": 0.0, "lowest_health": saved["reward"]["full_health"]},
+        enemies={"share": 0.0, "lowest_health": saved["reward"]["full_health"], "heavy_share": 0.0},
         decoy_doors={"share": 0.0},
     )
     env = GymEnv(config)

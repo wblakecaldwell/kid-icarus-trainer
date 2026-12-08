@@ -30,6 +30,7 @@ pool: sample
 enemies:
   share: 0.0
   lowest_health: 7          # starting health drawn uniformly from [lowest_health, full_health] on enemy climbs; 7 = always full
+  heavy_share: 0.0          # share of enemy screens drawn from high-density battle.sources waves; 0 = uniform world screens
 
 # Procedural non-exit decoy doors on mid-stage gym floors/walls so Pit learns not to mistake mid-stage doors for the +5 exit.
 decoy_doors:
@@ -86,7 +87,8 @@ kinds:
   low-cave: 0                # caves with a roof right over his head along a walk (log run 87); pool low-caves-1
   chute: 0                   # a narrow shaft with thin ledges on alternate sides (log run 91); pool chutes-1
   up-through: 0              # roofs right over his head; the way up is straight up through a thin stretch (log run 94); pool up-throughs-1
-  composite: 0               # multi-mechanic 3-screen climbs blending open thin-floor chains, caves, shafts, and jumps
+  composite: 0               # multi-mechanic 2-screen climbs blending open thin-floor chains, caves, shafts, and jumps
+  upper: 0                   # harder 3-screen upper-stage climbs with narrower ledges, wrap jumps, and steeper vertical chains
 
 starts:
   true_start_share: 0.5     # share of attempts that begin where the level begins; the rest begin on a later floor

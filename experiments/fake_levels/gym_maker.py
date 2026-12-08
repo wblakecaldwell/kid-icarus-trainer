@@ -220,6 +220,8 @@ def make_level(kind, seed):
         return _make_up_through(kind, seed)
     if kind == "composite":
         return _make_composite(kind, seed)
+    if kind == "upper":
+        return _make_upper(kind, seed)
     if kind in SHAPES:
         return _make_shaped(kind, seed)
     recipe = RECIPES[kind]
@@ -1251,6 +1253,231 @@ def _make_composite(kind, seed):
         return Level(kind, seed, COMPOSITE_SCREENS, tuple(platforms), tuple(steps), tuple(scenery))
 
     raise ValueError(f"{kind} seed {seed}: no composite level fit")
+
+
+# Upper-stage multi-mechanic levels: 3-screen climbs with narrower ledges (1-2 blocks),
+# tighter screen-wrap jumps, and steeper vertical thin-floor chains.
+UPPER_KEY = 107
+UPPER_SCREENS = 3
+UPPER_NARROW_THIN = tuple(floor for floor in COMPOSITE_THIN if floor.width <= 2)
+UPPER_NARROW_SOLID = tuple(floor for floor in COMPOSITE_SOLID if floor.width <= 3)
+
+
+def _make_upper(kind, seed):
+    random = np.random.default_rng([UPPER_KEY, seed])
+    top = UPPER_SCREENS * ROWS
+    max_row = top - CEILING_ROWS
+
+    for _attempt in range(50):
+        platforms, steps, scenery = [], [], []
+        first_floor = COMPOSITE_SOLID_WIDE[random.integers(len(COMPOSITE_SOLID_WIDE))]
+        first_col = max(0, min(COLUMNS - first_floor.width, START_COLUMN - int(random.integers(min(first_floor.width, START_COLUMN + 1)))))
+        here = Platform(START_ROW, first_col, first_floor)
+        platforms.append(here)
+        way = int(random.choice((-1, 1)))
+        last_seg = None
+        ok = True
+
+        def add_jump(src, target_row, target_col, floor, jump_way, allow_straight=False):
+            if target_row > max_row or target_col < 0 or target_col + floor.width > COLUMNS:
+                return None
+            new = Platform(target_row, target_col, floor)
+            if any(_near(new, old) for old in platforms if old is not src):
+                return None
+            if allow_straight:
+                overlap = sorted(set(range(src.column, src.column + src.floor.width))
+                                 & set(range(new.column, new.column + new.floor.width)))
+                if overlap:
+                    col = overlap[int(random.integers(len(overlap)))]
+                    steps.append(Step(JUMP, jump_way, Block(src.row, col), Block(new.row, col), SHORT))
+                    platforms.append(new)
+                    return new
+            leave = src.end(jump_way)
+            land = new.end(-jump_way)
+            dist = ((land.column - leave.column) * jump_way) % COLUMNS
+            up = new.row - src.row
+            if up not in REACH:
+                return None
+            max_reach = REACH[up][1 if jump_way < 0 else 2]
+            if src.floor.width == 1:
+                max_reach = min(max_reach, 3)
+            if not (1 <= dist <= max_reach):
+                return None
+            size = SHORT if dist <= 2 else (MEDIUM if dist <= 4 else LONG)
+            step = Step(JUMP, jump_way, leave, land, size)
+            corridor = _corridor(step, (src, new))
+            if any(_inside(old, corridor) for old in platforms if old is not src):
+                return None
+            steps.append(step)
+            platforms.append(new)
+            return new
+
+        for _ in range(7):
+            if here.row >= max_row - 5:
+                break
+            choices = ["narrow_thin_chain", "narrow_thin_chain", "wrap_jumps", "staggered_ledges", "mini_shaft"]
+            if last_seg in choices:
+                choices = [c for c in choices if c != last_seg]
+            seg = choices[int(random.integers(len(choices)))]
+            last_seg = seg
+
+            if seg == "narrow_thin_chain":
+                n_steps = int(random.integers(3, 5))
+                for _ in range(n_steps):
+                    if here.row + 3 > max_row - 3:
+                        break
+                    up = 2 if here.floor.width == 1 else int(random.choice((2, 3, 3)))
+                    thin_2 = tuple(f for f in UPPER_NARROW_THIN if f.width == 2)
+                    floor = thin_2[random.integers(len(thin_2))] if (thin_2 and random.random() < 0.7) else UPPER_NARROW_THIN[random.integers(len(UPPER_NARROW_THIN))]
+                    if here.floor.width >= 2 and floor.width >= 2 and random.random() < 0.35:
+                        src_cols = list(range(here.column, here.column + here.floor.width))
+                        anchor = src_cols[int(random.integers(len(src_cols)))]
+                        col = max(0, min(COLUMNS - floor.width, anchor - int(random.integers(floor.width))))
+                        nxt = add_jump(here, here.row + up, col, floor, way, allow_straight=True)
+                    else:
+                        if random.random() < 0.55:
+                            way = -way
+                        max_d = min(4, REACH[up][1 if way < 0 else 2])
+                        if here.floor.width == 1:
+                            max_d = min(max_d, 2)
+                        dist = int(random.integers(2, max(3, max_d + 1)))
+                        leave = here.end(way)
+                        land_col = (leave.column + way * dist) % COLUMNS
+                        col = land_col if way > 0 else land_col - floor.width + 1
+                        if col < 0 or col + floor.width > COLUMNS:
+                            way = -way
+                            leave = here.end(way)
+                            land_col = (leave.column + way * dist) % COLUMNS
+                            col = land_col if way > 0 else land_col - floor.width + 1
+                        nxt = add_jump(here, here.row + up, col, floor, way)
+                    if nxt is None:
+                        break
+                    here = nxt
+
+            elif seg == "wrap_jumps":
+                # Drive toward the nearest screen edge and execute a wrap jump across the boundary.
+                n_steps = int(random.integers(3, 5))
+                wrap_way = -1 if here.column < COLUMNS // 2 else 1
+                for _ in range(n_steps):
+                    if here.row + 3 > max_row - 3:
+                        break
+                    up = 2 if here.floor.width == 1 else int(random.choice((2, 2, 3)))
+                    pool_f = tuple(f for f in COMPOSITE_THIN if f.width == 2) if random.random() < 0.5 else tuple(f for f in COMPOSITE_SOLID if f.width in (2, 3, 4))
+                    floor = pool_f[random.integers(len(pool_f))]
+                    max_d = min(4, REACH[up][1 if wrap_way < 0 else 2])
+                    if here.floor.width == 1:
+                        max_d = min(max_d, 2)
+                    dist = int(random.integers(2, max(3, max_d + 1)))
+                    leave = here.end(wrap_way)
+                    land_col = (leave.column + wrap_way * dist) % COLUMNS
+                    col = land_col if wrap_way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        continue
+                    nxt = add_jump(here, here.row + up, col, floor, wrap_way)
+                    if nxt is None:
+                        continue
+                    here = nxt
+                way = wrap_way
+
+            elif seg == "staggered_ledges":
+                # Alternating narrow 2-3 block ledges with frequent direction reversals.
+                n_steps = int(random.integers(3, 5))
+                for _ in range(n_steps):
+                    if here.row + 3 > max_row - 3:
+                        break
+                    way = -way if random.random() < 0.65 else way
+                    up = 2 if here.floor.width == 1 else int(random.choice((2, 3)))
+                    pool_f = tuple(f for f in UPPER_NARROW_THIN if f.width == 2) if random.random() < 0.5 else tuple(f for f in COMPOSITE_SOLID if f.width in (2, 3))
+                    if not pool_f:
+                        pool_f = UPPER_NARROW_SOLID
+                    floor = pool_f[random.integers(len(pool_f))]
+                    max_d = min(4, REACH[up][1 if way < 0 else 2])
+                    if here.floor.width == 1:
+                        max_d = min(max_d, 2)
+                    dist = int(random.integers(2, max(3, max_d + 1)))
+                    leave = here.end(way)
+                    land_col = (leave.column + way * dist) % COLUMNS
+                    col = land_col if way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        way = -way
+                        leave = here.end(way)
+                        land_col = (leave.column + way * dist) % COLUMNS
+                        col = land_col if way > 0 else land_col - floor.width + 1
+                    nxt = add_jump(here, here.row + up, col, floor, way)
+                    if nxt is None:
+                        break
+                    here = nxt
+
+            elif seg == "mini_shaft":
+                if here.row + 12 > max_row - 3:
+                    continue
+                shaft_left = int(random.integers(5, COLUMNS - 7))
+                shaft_right = shaft_left + 1
+                if here.column + here.floor.width // 2 <= shaft_left:
+                    entry_way, first_side, land_c = 1, -1, shaft_left - 2
+                else:
+                    entry_way, first_side, land_c = -1, 1, shaft_right + 1
+                f2_thin = [f for f in COMPOSITE_THIN if f.width == 2]
+                leave = here.end(entry_way)
+                dist = ((land_c - leave.column) * entry_way) % COLUMNS
+                if not (1 <= dist <= min(3, REACH[2][1 if entry_way < 0 else 2])):
+                    continue
+                p_entry = add_jump(here, here.row + 2, land_c, f2_thin[random.integers(len(f2_thin))], entry_way)
+                if p_entry is None:
+                    continue
+                cur, side, jway = p_entry, first_side, entry_way
+                wall_b = COMPOSITE_SOLID_1[random.integers(len(COMPOSITE_SOLID_1))]
+                thin_1 = [f for f in COMPOSITE_THIN if f.width == 1]
+                shaft_ok = True
+                for _ in range(2):
+                    lcol = shaft_left if side < 0 else shaft_right
+                    ledge = add_jump(cur, cur.row + 3, lcol, thin_1[random.integers(len(thin_1))], jway)
+                    if ledge is None:
+                        shaft_ok = False
+                        break
+                    cur, side, jway = ledge, -side, -side
+                if not shaft_ok:
+                    ok = False
+                    break
+                for r in range(p_entry.row + 4, cur.row + 1):
+                    scenery.append(Platform(r, shaft_left - 1, wall_b))
+                    scenery.append(Platform(r, shaft_right + 1, wall_b))
+                out_way = -side
+                out_land = (shaft_left - 2) if out_way < 0 else (shaft_right + 2)
+                f4 = [f for f in COMPOSITE_SOLID if f.width == 4]
+                exit_f = f4[random.integers(len(f4))]
+                ecol = out_land if out_way > 0 else out_land - 3
+                p_exit = add_jump(cur, cur.row + 2, ecol, exit_f, out_way)
+                if p_exit is None:
+                    ok = False
+                    break
+                here, way = p_exit, out_way
+
+        if not ok or len(platforms) < 8 or here.row < 26:
+            continue
+
+        if here.floor.width < 3 or here.floor.thin:
+            exit_f = COMPOSITE_SOLID_WIDE[random.integers(len(COMPOSITE_SOLID_WIDE))]
+            leave = here.end(way)
+            land_col = (leave.column + way * 2) % COLUMNS
+            col = land_col if way > 0 else land_col - exit_f.width + 1
+            if col < 0 or col + exit_f.width > COLUMNS:
+                way = -way
+                leave = here.end(way)
+                land_col = (leave.column + way * 2) % COLUMNS
+                col = land_col if way > 0 else land_col - exit_f.width + 1
+            final = add_jump(here, min(max_row, here.row + 2), col, exit_f, way)
+            if final is None:
+                continue
+            here = final
+
+        far = here.end(way)
+        door = Platform(here.row + EXIT_DOOR.height, far.column, EXIT_DOOR)
+        steps.append(Step(DOOR, way, Block(here.row, far.column - way), far))
+        platforms.append(door)
+        return Level(kind, seed, UPPER_SCREENS, tuple(platforms), tuple(steps), tuple(scenery))
+
+    raise ValueError(f"{kind} seed {seed}: no upper level fit")
 
 
 def to_screens(level, door=True):

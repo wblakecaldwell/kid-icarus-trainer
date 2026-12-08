@@ -113,6 +113,7 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -233,6 +234,7 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -276,6 +278,7 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -318,6 +321,7 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -359,6 +363,7 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -379,3 +384,12 @@ pools:
   - 046-v2_combat
   - 047-v2_scale_combat
   - 048-v2_final
+  - 049-v2_safe
+- name: composite-2
+  made: '2026-12-08'
+  for: training
+  seeds:
+    upper:
+    - 0
+    - 180
+  used_by: null
