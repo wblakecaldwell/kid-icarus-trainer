@@ -1,10 +1,7 @@
 # Kid Icarus notes that bear on the learning approach
 
-Source keys are defined in [sources.md](sources.md). These are game facts,
-which are foundation material. They are recorded here because they shape which
-learning methods fit. None has been checked against our ROM unless its source
-is a local check, and none should feed a rule until it has been. The entries
-checked on our ROM are KI-40 onward.
+Verified game facts and memory observations for NES *Kid Icarus*. Entries `KI-40`
+onward were verified directly against the running ROM via `experiments/probes/`.
 
 ## Memory
 

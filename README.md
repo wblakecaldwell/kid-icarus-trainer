@@ -5,9 +5,9 @@ Training a local PyTorch reinforcement learning policy to play NES *Kid Icarus* 
 ## Core Principle: Pure Gym + Blind Evaluation
 
 - **Training (`0%` real stages):** The agent trains exclusively on procedurally generated, provably beatable NES levels written directly into emulator RAM (`experiments/fake_levels/`, `experiments/train_gym/`). `tests/test_real_stage.py` enforces `real_stage.share == 0.0`.
-- **Evaluation (`100%` blind zero-shot):** Real Stage 1 and Stage 2 are strictly held out and never seen during training. Models are benchmarked on held-out procedural levels (`test-1`), random-HP nose rooms, and real Stage 1 / Stage 2 under both standard play and `D-007` anti-memorization noise (random start delay + 5% controller bumps).
+- **Evaluation (`100%` blind zero-shot):** Real Stage 1 and Stage 2 are strictly held out and never seen during training. Models are benchmarked on held-out procedural levels (`test-1`), random-HP nose rooms, and real Stage 1 / Stage 2 under both standard play and anti-memorization noise (random start delay + 5% controller bumps).
 - **100% local Apple Silicon compute:** Runs Stable-Retro (FCEUmm) in parallel on CPU feeding PyTorch (`mps`) on Mac. No cloud GPUs.
-- **ROM excluded:** Place `Kid Icarus.nes` in the parent directory beside `repo/`. It is never committed.
+- **ROM excluded:** Supply your own legally obtained NES ROM and place it as `Kid Icarus.nes` in the parent directory beside `repo/`. No ROMs, savestates, or game assets are committed.
 
 ## Repository Layout
 

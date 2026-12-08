@@ -1,9 +1,7 @@
 # Eggplant Wizards: what we showed by experiment, and how
 
-Source keys are defined in [sources.md](sources.md). These are game facts,
-which are foundation material. Everything on this page was found on our own
-ROM on 2026-10-13, in the first fortress, in a made-up room. Nothing here
-comes from a guide or from memory of the game.
+Verified ROM/behavior findings for Eggplant Wizards in the first fortress
+(probed locally in a procedural test room).
 
 Each entry says how far to trust it:
 
@@ -22,7 +20,7 @@ fuller record. If the two ever disagree, this page is the later one.
 This documents the Eggplant Wizard's exact throw behavior from the ROM in three steps.
 
 **1. A room to watch him in.** Eggplant Wizards live in the fortresses. The
-gym's wizard room ([experiment log](../experiments/log.md), run 43) puts one
+gym's wizard room (`experiments/fake_levels/wizard_room.py`) puts one
 wizard on a flat floor in the first fortress: the game is started in its third
 stage with an exit door written in beside Pit, he walks through it, and the
 fortress's list of rooms is pointed at a room of ours. The game's code for the

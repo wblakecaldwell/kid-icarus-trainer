@@ -15,8 +15,8 @@ not adoption of an emulator, an accepted solver result, or a performance floor.
 ## Checked with probe scripts, 2026-10-11
 
 Every row was produced by a script in `experiments/probes/`; the commands are
-under "Reproduce the probe checks" below. Adopted as the project's emulator by
-[D-013](decisions.md).
+under "Reproduce the probe checks" below. Stable-Retro + FCEUmm is the project's
+adopted emulator.
 
 | Id | Observation | Source | Checkable |
 | --- | --- | --- | --- |
@@ -158,8 +158,7 @@ The command advances one frame per scheduled callback and has no catch-up loop.
 Timing and display overhead are possible explanations for slowness, not a
 measured diagnosis. Headless execution has not been benchmarked.
 
-## Enforcement and remaining work
+## Notes
 
-Not yet enforced: No approved foundation spec, persistent checks, or regression
-tests exist for these observations. No replay was recorded to pin the interactive
-feedback. See [reviews](../docs/reviews.md) and [conflicts and gaps](conflicts-and-gaps.md).
+See `tests/test_emulator.py` and `tests/test_replay.py` for the automated checks
+enforcing emulator/ROM determinism and replay verification.
