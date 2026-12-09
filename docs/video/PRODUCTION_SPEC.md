@@ -261,3 +261,30 @@ venv/bin/python tools/video/render_episode.py kokoro_v2 seg3
 ~/.local/bin/uv run --python 3.12 --with pillow --with numpy --with pedalboard --with soundfile --with scipy \
   python3 tools/video/finalize_speaker.py mux kokoro_v2
 ```
+
+---
+
+## 9. Repository Publishing & Video Link Placement
+
+Once an episode is published on YouTube, record and link it consistently across these four repository locations:
+
+1. **Per-Episode Archive (`docs/video/episodes/epNN-<slug>/`):**
+   - Required files: `README.md`, `script.yaml`, `captions.srt`, and `youtube-metadata.md`.
+   - Every episode `README.md` must include:
+     - Direct YouTube link + clickable hero screenshot linking to the YouTube URL.
+     - Plain-language overview of what the episode demonstrates (with chapter timestamps).
+     - Summary of recent training/engineering progress captured in the featured checkpoint.
+     - Key screenshots from the rendered episode.
+     - A short **Files in This Directory** table describing each file in the episode folder.
+2. **Series Index (`docs/video/README.md`):**
+   - Append a new row to the **Episodes** table linking the milestone/checkpoint, YouTube watch URL, and episode archive `README.md`.
+3. **Repository Front Page (`README.md`):**
+   - Update the `- **Latest YouTube video:**` bullet under `## Current Status` to point to the newest YouTube episode and its `docs/video/episodes/epNN-<slug>/README.md`.
+4. **Milestone Log (`MILESTONES.md`):**
+   - Fill in the `YouTube` column of the **Summary Table** and the `- **YouTube:**` line in the corresponding milestone section.
+
+### YouTube Textarea Formatting Reminders
+- YouTube descriptions are plain text (not Markdown): use `*bold*`, `_italics_`, bare `https://...` URLs (including `https://github.com/wblakecaldwell/kid-icarus-trainer`), and timestamps at the very start of each line (`0:00 ...`, no leading `- `) so automatic YouTube Chapters work.
+- Upload `captions.srt` in YouTube Studio (**Subtitles -> Upload file -> With timing**) so viewers receive punctuation-accurate captions instead of auto-captions.
+- Keep rendered `.mp4` and `.wav` files out of git; optionally attach the finished `.mp4` and `captions.srt` to a matching GitHub Release tag (e.g., `ep01-pure-gym`).
+

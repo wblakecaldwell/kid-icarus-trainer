@@ -10,6 +10,8 @@ Instead, Pit trains exclusively inside procedural fake levels generated directly
 
 On the right half of the screen, you can see everything the AI actually observes: a centered 18x16 tile grid, a green breadcrumb trail of where he has stood, live enemy radar (mirrored as red/white hitbox boxes over the NES screen so you can follow along), and 10 body telemetry readings.
 
+GitHub Repository (code, specs & training logs): https://github.com/wblakecaldwell/kid-icarus-trainer
+
 ### Chapters
 
 - 0:00 The Pure Gym Rule (0% Real Stages in Training)

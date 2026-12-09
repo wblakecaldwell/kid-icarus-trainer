@@ -6,7 +6,7 @@ Running log of major project milestones, technical changes, blind benchmark resu
 
 | Milestone | Date | Pure-Gym Checkpoint | Gym (`test-1` no-en / en) | Blind Stage 1 (med / max) | Blind Stage 2 (med / max) | Clears (S1 / S2) | YouTube |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **M03** | 2026-12-08 | `052-v2_push/model` *(+ `049`/`050`/`051`)* | 273/308 / 268/308 *(277 in `051`)* | **1,768 px** / 2,565 px *(2,678 clr)* | 1,262 px / 2,146 px *(1,281 in `050`)* | **1*** / 0 | Pending |
+| **M03** | 2026-12-08 | `052-v2_push/model` *(+ `049`/`050`/`051`)* | 273/308 / 268/308 *(277 in `051`)* | **1,768 px** / 2,565 px *(2,678 clr)* | 1,262 px / 2,146 px *(1,281 in `050`)* | **1*** / 0 | [Episode 1](https://www.youtube.com/watch?v=Jcop0l_52lc) |
 | **M02** | 2026-12-08 | `048-v2_final/model` | **275/308** / 263/308 | 1,636 px / 2,518 px | 928 px / 1,828 px | 0 / 0 | Pending |
 | **M01** | 2026-12-07 | `043-v2_bc_init/model` *(BC only)* | 37/308 / 36/308 | 26 px / 30 px | 25 px / 35 px | 0 / 0 | Pending |
 | **M00** | 2026-12-07 | `034@30` (S1) / `041@210` (S2) | 261/308 / 234/308 | 1,115 px / 2,433 px | 858 px / 1,062 px | 0 / 0 *(7/hr hist.)* | Pending |
@@ -19,7 +19,7 @@ Running log of major project milestones, technical changes, blind benchmark resu
 
 - **Checkpoints:** `052-v2_push/model` (overall Pure-Gym champion, 2.3 MB weights-only), alongside `049-v2_safe`, `050-v2_upper`, and `051-v2_combat_upper` (all 0% real stages, ~5 hrs total PPO on M5 Pro)
 - **Git commits:** `97661ed` -> `672700d`
-- **YouTube:** Pending
+- **YouTube:** [Episode 1 — Pure Gym Blind Exam](https://www.youtube.com/watch?v=Jcop0l_52lc) ([episode archive](docs/video/episodes/ep01-pure-gym/README.md))
 - **Key changes:**
   - Added randomized low-HP enemy climbs (`enemies.lowest_health`), high-density enemy wave sampling (`enemies.heavy_share`), and procedural mid-stage decoy doors (`decoy_doors`) in `experiments/train_gym/env.py`.
   - Fixed a side-room exit observation bug in `experiments/train_screen/env.py`: NES RAM `0x3B` retains the last-visited room ID permanently after exiting Room 34, which kept `in_room=True` and blinded Pit upon returning to Stage 1. Switched detection to active layout pointer `0x49..0x4A` (`0x77C5 <= ptr < 0x7FF0`), raising Stage 1 side-room survival to **93–100%** (`TestSideRoomObservationParity`).

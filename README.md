@@ -14,7 +14,7 @@ Training a local PyTorch reinforcement learning policy to play NES *Kid Icarus* 
   - **Stage 2:** `041@210` — median **858 px** / max **1,062 px** (noisy median `685–763 px`, `0/50` clears)
   - **Held-out Gym (`test-1`):** `041@210` — **261/308** without enemies, **234/308** with enemies, **32/50** random-HP nose rooms
 - **Active focus:** Running `044-v2_ppo` — first Pure-Gym PPO run on the new 525K-param `MapExtractorV2` + `obs_version: 2`, warm-started from `043-v2_bc_init`.
-- **Latest YouTube video:** Pending (see [MILESTONES.md](MILESTONES.md) for all releases and [STATUS.md](STATUS.md) for live diagnostics).
+- **Latest YouTube video:** [Episode 1 — Pure Gym Blind Exam](https://www.youtube.com/watch?v=Jcop0l_52lc) ([episode notes & screenshots](docs/video/episodes/ep01-pure-gym/README.md); see [docs/video/](docs/video/README.md) and [MILESTONES.md](MILESTONES.md) for all releases).
 
 ## Core Principle: Pure Gym + Blind Evaluation
 
@@ -45,7 +45,8 @@ Instead of learning directly from raw NES pixels, the policy reads a compact, st
 - `rules/constants.yaml` — Verified NES memory addresses, ROM/core hashes, and replay/watch constants read by `src/`.
 - `tests/` — Foundation correctness, Pure Gym anti-leakage, replay fingerprint pins, `src/` isolation, observation parity, ledger schema validation, and backwards-compatibility tests for historical checkpoints.
 - `experiments/` — Procedural level maker (`fake_levels/`), map & enemy encoders (`train_screen/`), PPO gym trainer & BC warm-start (`train_gym/`), unified benchmark & failure diagnostics (`bench.py`), on-demand / head-to-head video renderer (`render_video.py`), and append-only experiment ledger (`ledger.jsonl`).
-- `wiki/` & `docs/` — NES hardware/ROM reverse-engineering references (`01-EM`, `08-KI`, `10-EW`), experiment history (`docs/history.md`), and README diagrams (`docs/images/`).
+- `wiki/` & `docs/` — NES hardware/ROM reverse-engineering references (`01-EM`, `08-KI`, `10-EW`), experiment history (`docs/history.md`), README diagrams (`docs/images/`), and YouTube video specs & episode archives (`docs/video/`).
+- `tools/video/` — Standalone local Kokoro-82M narration, 4-layer verification, `-14.0 LUFS` audio mastering, and 1080p60 HUD video production pipeline (run via `uv`; rendered media stays outside git).
 - `MILESTONES.md` & `STATUS.md` — Public milestone log (with YouTube links) and live training dashboard.
 
 ## Quick Commands (run from `repo/`)
