@@ -417,7 +417,38 @@ def print_report(run_name, copy, metrics):
             print(f"      stall bins: {s['top_stall_bins']}")
 
 
+def read_train_stats(run_dir, copy="model"):
+    """Read (train_minutes, train_steps, game_hours) from progress.csv for a run/copy."""
+    import csv
+    import re
+    progress = Path(run_dir) / "progress.csv"
+    if not progress.exists():
+        return {"train_minutes": 0.0, "train_steps": 0, "game_hours": 0.0}
+    target_min = None
+    m = re.match(r"^model_at_(\d+)_minutes$", str(copy))
+    if m:
+        target_min = float(m.group(1))
+    chosen = None
+    with open(progress, "r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                mins = float(row["minutes"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            chosen = row
+            if target_min is not None and mins >= target_min:
+                break
+    if not chosen:
+        return {"train_minutes": 0.0, "train_steps": 0, "game_hours": 0.0}
+    return {
+        "train_minutes": round(float(chosen.get("minutes", 0.0)), 2),
+        "train_steps": int(float(chosen.get("steps", 0))),
+        "game_hours": round(float(chosen.get("game_hours", 0.0)), 2),
+    }
+
+
 def append_ledger(run_dir, copy, saved, metrics, seed, hypothesis, finding):
+    stats = read_train_stats(run_dir, copy)
     row = {
         "run_id": run_dir.name,
         "copy": copy,
@@ -429,6 +460,9 @@ def append_ledger(run_dir, copy, saved, metrics, seed, hypothesis, finding):
         "obs_version": saved.get("view", {}).get("obs_version", 1),
         "arch": saved.get("arch", saved.get("view", {}).get("style", "map")),
         "real_stage_share": saved.get("real_stage", {}).get("share", 0.0),
+        "train_minutes": stats["train_minutes"],
+        "train_steps": stats["train_steps"],
+        "game_hours": stats["game_hours"],
         "hypothesis": hypothesis,
         "finding": finding,
         "metrics": metrics,

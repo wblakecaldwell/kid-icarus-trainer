@@ -6,10 +6,41 @@ Running log of major project milestones, technical changes, blind benchmark resu
 
 | Milestone | Date | Pure-Gym Checkpoint | Gym (`test-1` no-en / en) | Blind Stage 1 (med / max) | Blind Stage 2 (med / max) | Clears (S1 / S2) | YouTube |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| **M03** | 2026-12-08 | `052-v2_push/model` *(+ `049`/`050`/`051`)* | 273/308 / 268/308 *(277 in `051`)* | **1,768 px** / 2,565 px *(2,678 clr)* | 1,262 px / 2,146 px *(1,281 in `050`)* | **1*** / 0 | Pending |
+| **M02** | 2026-12-08 | `048-v2_final/model` | **275/308** / 263/308 | 1,636 px / 2,518 px | 928 px / 1,828 px | 0 / 0 | Pending |
 | **M01** | 2026-12-07 | `043-v2_bc_init/model` *(BC only)* | 37/308 / 36/308 | 26 px / 30 px | 25 px / 35 px | 0 / 0 | Pending |
 | **M00** | 2026-12-07 | `034@30` (S1) / `041@210` (S2) | 261/308 / 234/308 | 1,115 px / 2,433 px | 858 px / 1,062 px | 0 / 0 *(7/hr hist.)* | Pending |
 
+*\*Blind zero-shot D-007 noisy Stage 1 clears achieved in `049-v2_safe` (2,678 px) and `051-v2_combat_upper` (2,658 px) with 0% real stages in training.*
+
 ---
+
+## M03 — First Pure-Gym Blind Stage 1 Clears, Side-Room Exit Fix & 3-Screen Upper Pool (2026-12-08)
+
+- **Checkpoints:** `052-v2_push/model` (overall Pure-Gym champion, 2.3 MB weights-only), alongside `049-v2_safe`, `050-v2_upper`, and `051-v2_combat_upper` (all 0% real stages, ~5 hrs total PPO on M5 Pro)
+- **Git commits:** `97661ed` -> `672700d`
+- **YouTube:** Pending
+- **Key changes:**
+  - Added randomized low-HP enemy climbs (`enemies.lowest_health`), high-density enemy wave sampling (`enemies.heavy_share`), and procedural mid-stage decoy doors (`decoy_doors`) in `experiments/train_gym/env.py`.
+  - Fixed a side-room exit observation bug in `experiments/train_screen/env.py`: NES RAM `0x3B` retains the last-visited room ID permanently after exiting Room 34, which kept `in_room=True` and blinded Pit upon returning to Stage 1. Switched detection to active layout pointer `0x49..0x4A` (`0x77C5 <= ptr < 0x7FF0`), raising Stage 1 side-room survival to **93–100%** (`TestSideRoomObservationParity`).
+  - Added 3-screen `upper` procedural levels (`composite-2`, 104 proven levels with narrow 1–2 block ledges, forced screen-wrap jumps, and vertical thin-floor chains) and standardized `test-1` gym evaluation in `experiments/bench.py`.
+- **Benchmark results (`seed=100`):**
+  - `049-v2_safe`: First-ever Pure-Gym blind zero-shot Stage 1 clear (`1/50` D-007 noisy, **2,678 px**), Stage 1 falls cut 5x (25 -> 5/50), Stage 2 blind median jumped +240 px (`1,168 px`).
+  - `050-v2_upper`: New Stage 2 records (**1,281 px** blind / **1,180 px** noisy, p90 **1,958 / 1,829 px**, max **2,150 px**), Nose rooms **40/50 (80%)**, Stage 1 **1,682 / 1,695 px**.
+  - `051-v2_combat_upper`: New Gym w/ enemies (**277/308 = 89.9%**), Nose rooms (**41/50 = 82.0%**), and Stage 1 noisy (**1,755 px** median, **2,385 px** p90, **1/50** blind clear at **2,658 px**).
+  - `052-v2_push`: Eliminated early blind stalls (11 -> 2/50) and set a new Stage 1 blind median record (**1,768 px**, p90 **2,297 px**, max **2,565 px**) with Stage 2 blind **1,262 px** (7/50 falls), Gym **273/308** no-enemies / **268/308** enemies, and **36/50 (72%)** nose rooms.
+
+## M02 — Pure-Gym v2 Sweep via Critic Warmup & Composite Multi-Mechanic Pool (2026-12-08)
+
+- **Checkpoint:** `048-v2_final/model` (2.3 MB weights-only; 5-round Pure-Gym progression `044` -> `048`, ~6.25 hrs PPO on M5 Pro, 0% real stages)
+- **Git commits:** `ea9418c` -> `e7ab2f7`
+- **YouTube:** Pending
+- **Key changes:**
+  - Added `ppo.critic_warmup_rollouts` (freezes actor + features extractor while calibrating the value head on BC-initialized runs) and automatic PPO rebuild on hyperparameter changes.
+  - Added 111 proven 2-screen `composite` procedural levels (`composite-1`) blending open thin-floor chains, wrap jumps, low-roof caves, and mini walled shafts.
+  - Staged combat and nose-room hardening (`enemies.share=0.6`, `per_health_point_lost=2.0`, `nose_room.lowest_health=1`, `ent_coef=0.005`, `lr=1e-4 -> 3e-5`).
+- **Benchmark results (`seed=100`):**
+  - Swept every historical Pure-Gym record (`034@30`, `041@210`) and surpassed the 10%-real-stage `042@60` reference on gym, nose rooms, and Stage 2: Gym **275/308 (89.3%)** no-enemies / **263/308 (85.4%)** enemies, Nose rooms **34/50 (68.0%)**, Blind Stage 1 median **1,636 px** (noisy **1,487 px**, max **2,518 px**), Blind Stage 2 median **928 px** (noisy **936 px**, max **1,828 px**).
 
 ## M01 — Architecture v2, Side-Room Parity & BC Warm-Start (2026-12-07)
 
