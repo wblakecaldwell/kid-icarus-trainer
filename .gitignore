@@ -57,3 +57,13 @@ tb_logs/
 # Proven gym levels: made fresh before each training run
 experiments/fake_levels/pool/
 experiments/train_gym/pools/
+
+# Rendered gameplay videos and audio (kept outside git)
+videos/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.sound.raw

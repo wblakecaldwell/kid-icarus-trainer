@@ -1,0 +1,88 @@
+# Kid Icarus Series Pronunciation Lexicon (VIDEO_NARRATION_SPEC.md Section 4)
+# Maps tagged heteronyms, acronyms, and game lore to verified spoken forms and expected IPA substrings.
+
+heteronyms:
+  "live[adj]":
+    spoken: "lyve"
+    ipa_must_contain: "laɪv"
+    ipa_forbid: "lɪv"
+  "live[verb]":
+    spoken: "live"
+    ipa_must_contain: "lɪv"
+  "bow[weapon]":
+    spoken: "boh"
+    ipa_must_contain: "boʊ"
+    ipa_forbid: "baʊ"
+  "bow[bend]":
+    spoken: "bau"
+    ipa_must_contain: "baʊ"
+  "record[noun]":
+    spoken: "reckord"
+    ipa_must_contain: "ɹɛk"
+  "record[verb]":
+    spoken: "rih-cord"
+    ipa_must_contain: "kɔːɹd"
+  "read[present]":
+    spoken: "reed"
+    ipa_must_contain: "ɹiːd"
+  "read[past]":
+    spoken: "red"
+    ipa_must_contain: "ɹɛd"
+  "close[adj]":
+    spoken: "klohss"
+    ipa_must_contain: "kloʊs"
+  "close[verb]":
+    spoken: "klohz"
+    ipa_must_contain: "kloʊz"
+  "lead[verb]":
+    spoken: "leed"
+    ipa_must_contain: "liːd"
+  "lead[noun]":
+    spoken: "leed"
+    ipa_must_contain: "liːd"
+  "lead[metal]":
+    spoken: "led"
+    ipa_must_contain: "lɛd"
+
+untagged_heteronym_watchlist:
+  - live
+  - bow
+  - record
+  - read
+  - close
+  - lead
+  - wind
+  - tear
+  - wound
+  - minute
+  - console
+  - project
+  - present
+
+terms:
+  "NES":
+    spoken: "N E S"
+  "RAM":
+    spoken: "ram"
+  "HP":
+    spoken: "health"
+  "px":
+    spoken: "pixels"
+  "p90":
+    spoken: "ninetieth percentile"
+  "Specknose":
+    spoken: "speck-nose"
+  "Specknoses":
+    spoken: "speck-noses"
+  "Palutena":
+    spoken: "pal-oo-tay-nah"
+  "Reapette":
+    spoken: "ree-pet"
+  "Reapettes":
+    spoken: "ree-pets"
+  "Shemum":
+    spoken: "shee-mum"
+  "Monoeye":
+    spoken: "mah-no-eye"
+  "FCEUmm":
+    spoken: "F C E U M M"

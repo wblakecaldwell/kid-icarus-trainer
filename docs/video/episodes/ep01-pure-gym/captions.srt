@@ -1,0 +1,55 @@
+1
+00:00:00,300 --> 00:00:08,838
+So this AI is learning to play NES Kid Icarus, with one ground rule. It's never allowed to practice on the actual game.
+
+2
+00:00:09,288 --> 00:00:17,009
+Instead, Pit does all his training locally on a MacBook Pro, inside fake procedural levels written straight into memory.
+
+3
+00:00:17,789 --> 00:00:24,574
+That includes locked ambush rooms like this one, clearing out eight floating Specknoses without taking a single hit.
+
+4
+00:00:25,439 --> 00:00:33,171
+Now comes the real test. Let's drop that tiny 2.4 megabyte brain completely blind into real Stage 1.
+
+5
+00:00:33,621 --> 00:00:44,660
+On the right is all Pit actually sees: an 18x16 block grid, his green trail, and live enemy radar, mirrored as boxes over the game so you can follow along.
+
+6
+00:00:45,810 --> 00:00:52,985
+Watch this jump off the left edge. He already gets how Kid Icarus wraps horizontally from one side of the screen to the other.
+
+7
+00:01:00,800 --> 00:01:09,706
+Here's one problem he's still working through: mid-climb enemy attrition. Trading hits with snakes and fliers just knocked him down to three health.
+
+8
+00:01:20,910 --> 00:01:32,293
+Hold on, watch this door coming up. Older versions assumed every door meant victory and died trapped inside. Watch his radar switch modes, and he slips right back out alive.
+
+9
+00:01:36,630 --> 00:01:45,285
+Up in the high tower now, and... oof, a heavy hit drops him to his very last bar of health, right as he pushes toward 2,000 pixels.
+
+10
+00:01:47,860 --> 00:01:53,752
+And tough break. One missed narrow ledge at 2,100 pixels ends a huge blind run.
+
+11
+00:01:54,752 --> 00:02:01,807
+To make sure he didn't secretly memorize Stage 1, here's that exact same brain dropped blind into Stage 2.
+
+12
+00:02:07,542 --> 00:02:15,876
+Since his radar tracks enemy movement instead of hardcoded sprite numbers, he can react to creatures he's literally never met before.
+
+13
+00:02:17,802 --> 00:02:26,467
+Skipping ahead 45 seconds, he's climbed past 1,500 pixels, hanging on with two health against heavy Stage 2 fliers.
+
+14
+00:02:33,302 --> 00:02:42,841
+So that's our goal for Episode 2: tougher high-altitude combat endurance and cleaner ledge recovery, turning deep blind climbs into consistent clears.

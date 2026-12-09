@@ -1,0 +1,152 @@
+episode_id: "ep1-pure-gym-blind-exam"
+checkpoint: "050-v2_upper"
+
+cues:
+  - id: "01_hook"
+    segment: "gym_climb"
+    tag: "THE PURE GYM RULE"
+    caption: "0% real stages in training — real Kid Icarus is strictly off-limits"
+    display_text: "So this AI is learning to play NES Kid Icarus, with one ground rule. It's never allowed to practice on the actual game."
+    tagged_text: "So this AI is learning to play NES Kid Icarus, with one ground rule. It's never allowed to practice on the actual game."
+    sync:
+      mode: "offset"
+      local_s: 0.30
+
+  - id: "02_gym_levels"
+    segment: "gym_climb"
+    tag: "PROCEDURAL RAM LEVELS"
+    caption: "Synthetic levels generated & verified beatable directly in NES memory"
+    display_text: "Instead, Pit does all his training locally on a MacBook Pro, inside fake procedural levels written straight into memory."
+    tagged_text: "Instead, Pit does all his training locally on a MacBook Pro, inside fake procedural levels written straight into memory."
+    sync:
+      mode: "after_prev"
+      gap_s: 0.45
+
+  - id: "03_nose_drill"
+    segment: "gym_nose"
+    tag: "LOCKED AMBUSH DRILL"
+    caption: "8 Specknose kills in 7.3 seconds — 0 damage taken"
+    display_text: "That includes locked ambush rooms like this one, clearing out eight floating Specknoses without taking a single hit."
+    tagged_text: "That includes locked ambush rooms like this one, clearing out eight floating Specknoses without taking a single hit."
+    sync:
+      mode: "offset"
+      local_s: 0.30
+
+  - id: "04_s1_intro"
+    segment: "stage1"
+    tag: "BLIND EXAM: REAL STAGE 1"
+    caption: "Checkpoint 050-v2_upper (525K params / 2.4 MB) — zero prior exposure"
+    display_text: "Now comes the real test. Let's drop that tiny 2.4 megabyte brain completely blind into real Stage 1."
+    tagged_text: "Now comes the real test. Let's drop that tiny two point four megabyte brain completely blind into real Stage One."
+    sync:
+      mode: "offset"
+      local_s: 0.45
+
+  - id: "05_vision"
+    segment: "stage1"
+    tag: "HOW PIT SEES THE WORLD"
+    caption: "18x16 centered block grid + green visited trail + live red enemy radar"
+    display_text: "On the right is all Pit actually sees: an 18x16 block grid, his green trail, and live enemy radar, mirrored as boxes over the game so you can follow along."
+    tagged_text: "On the right is all Pit actually sees, an 18x16 block grid, his green trail, and live[adj] enemy radar, mirrored as boxes over the game so you can follow along."
+    sync:
+      mode: "after_prev"
+      gap_s: 0.70
+
+  - id: "06_wrap_jump"
+    segment: "stage1"
+    tag: "SCREEN-WRAP GEOMETRY"
+    caption: "Jumping off the left edge to land on ledges across the right side"
+    display_text: "Watch this jump off the left edge. He already gets how Kid Icarus wraps horizontally from one side of the screen to the other."
+    tagged_text: "Watch this jump off the left edge.\nHe already gets how Kid Icarus wraps horizontally from one side of the screen to the other."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "jump"
+      event_local_s: 18.90
+
+  - id: "07_attrition"
+    segment: "stage1"
+    tag: "CHALLENGE #1: ENEMY ATTRITION"
+    caption: "Mid-tower snakes & fliers chip HP from 5 down to 3 around 1,000 px"
+    display_text: "Here's one problem he's still working through: mid-climb enemy attrition. Trading hits with snakes and fliers just knocked him down to three health."
+    tagged_text: "Here's one problem he's still working through, mid-climb enemy attrition. Trading hits with snakes and fliers just knocked him down to three health."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "three"
+      event_local_s: 41.45
+
+  - id: "08_side_room"
+    segment: "stage1"
+    tag: "MID-STAGE DOOR TRAP (1,489 PX)"
+    caption: "Enters Specknose ambush room — radar switches modes & escapes unharmed!"
+    display_text: "Hold on, watch this door coming up. Older versions assumed every door meant victory and died trapped inside. Watch his radar switch modes, and he slips right back out alive."
+    tagged_text: "Hold on, watch this door coming up. Older versions assumed every door meant victory and died trapped inside. Watch his radar switch modes, and he slips right back out alive."
+    sync:
+      mode: "two_anchor_freeze"
+      anchor_word_1: "door"
+      event_1_local_s: 54.82
+      anchor_word_2: "slips"
+      event_2_local_s: 57.50
+
+  - id: "09_upper_tower"
+    segment: "stage1"
+    tag: "UPPER TOWER GAUNTLET (2,000+ PX)"
+    caption: "Heavy hit drops Pit to 1 HP right as he pushes toward 2,000 pixels"
+    display_text: "Up in the high tower now, and... oof, a heavy hit drops him to his very last bar of health, right as he pushes toward 2,000 pixels."
+    tagged_text: "Up in the high tower now, and... oof, a heavy hit drops him to his very last bar of health, right as he pushes toward two thousand pixels."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "oof"
+      event_local_s: 65.56
+
+  - id: "10_s1_fall"
+    segment: "stage1"
+    tag: "CHALLENGE #2: NARROW UPPER LEDGES"
+    caption: "Missed footing at 2,102 / 2,635 px (80% up Stage 1 blind)"
+    display_text: "And tough break. One missed narrow ledge at 2,100 pixels ends a huge blind run."
+    tagged_text: "And tough break. One missed narrow ledge at twenty-one hundred pixels ends a huge blind run."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "missed"
+      event_local_s: 76.25
+
+  - id: "11_s2_intro"
+    segment: "stage2_a"
+    tag: "BLIND EXAM: REAL STAGE 2"
+    caption: "Same 2.4 MB model dropped into completely unseen Stage 2 terrain & enemies"
+    display_text: "To make sure he didn't secretly memorize Stage 1, here's that exact same brain dropped blind into Stage 2."
+    tagged_text: "To make sure he didn't secretly memorize Stage One, here's that exact same brain dropped blind into Stage Two."
+    sync:
+      mode: "offset"
+      local_s: 0.45
+
+  - id: "12_s2_generalize"
+    segment: "stage2_a"
+    tag: "STAGE-AGNOSTIC ENEMY RADAR"
+    caption: "Tracks position & velocity — zero hardcoded enemy sprite numbers"
+    display_text: "Since his radar tracks enemy movement instead of hardcoded sprite numbers, he can react to creatures he's literally never met before."
+    tagged_text: "Since his radar tracks enemy movement instead of hardcoded sprite numbers, he can react to creatures he's literally never met before."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "movement"
+      event_local_s: 14.90
+
+  - id: "13_s2_upper"
+    segment: "stage2_b"
+    tag: "FAST-FORWARD >> 1,500+ PX"
+    caption: "Pushing deep into upper Stage 2 on his last 2 health bars"
+    display_text: "Skipping ahead 45 seconds, he's climbed past 1,500 pixels, hanging on with two health against heavy Stage 2 fliers."
+    tagged_text: "Skipping ahead forty-five seconds, he's climbed past fifteen hundred pixels, hanging on with two health against heavy Stage Two fliers."
+    sync:
+      mode: "offset"
+      local_s: 0.50
+
+  - id: "14_outro"
+    segment: "stage2_b"
+    tag: "NEXT UP IN EPISODE 2"
+    caption: "Goal: High-altitude combat endurance & consistent blind Stage 1 + 2 clears"
+    display_text: "So that's our goal for Episode 2: tougher high-altitude combat endurance and cleaner ledge recovery, turning deep blind climbs into consistent clears."
+    tagged_text: "So that's our goal for Episode Two. Tougher high-altitude combat endurance and cleaner ledge recovery, turning deep blind climbs into consistent clears."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "Episode"
+      event_local_s: 17.16
