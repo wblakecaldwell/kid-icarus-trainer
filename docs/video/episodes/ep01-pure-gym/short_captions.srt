@@ -1,0 +1,23 @@
+1
+00:00:00,120 --> 00:00:06,854
+I trained a tiny AI to play NES Kid Icarus, with one rule. It's never allowed to practice on the real game.
+
+2
+00:00:07,274 --> 00:00:15,002
+Pit trains locally on a MacBook Pro inside fake ambush rooms, seeing only this block grid and live enemy radar.
+
+3
+00:00:15,442 --> 00:00:23,742
+Drop that 2.4 megabyte brain blind into real Stage 1, and watch this jump. He already gets how the screen wraps from left to right.
+
+4
+00:00:24,682 --> 00:00:32,349
+Watch this door coming up: older versions walked right in and died trapped. His radar switches modes, and he slips right back out alive.
+
+5
+00:00:32,829 --> 00:00:39,765
+Up in the high tower now, and... oof, a heavy hit drops him to his last bar of health at 2,000 pixels.
+
+6
+00:00:40,205 --> 00:00:48,469
+Does Pit actually clear Stage 1, and what happens when I drop him blind into Stage 2? Tap the linked video below to watch the full exam.

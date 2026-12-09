@@ -1,0 +1,69 @@
+episode_id: "ep1-pure-gym-short"
+checkpoint: "050-v2_upper"
+linked_video_url: "https://www.youtube.com/watch?v=Jcop0l_52lc"
+
+cues:
+  - id: "01_hook"
+    segment: "gym_climb"
+    tag: "THE PURE GYM RULE"
+    caption: "0% real stages in training"
+    display_text: "I trained a tiny AI to play NES Kid Icarus, with one rule. It's never allowed to practice on the real game."
+    tagged_text: "I trained a tiny AI to play NES Kid Icarus, with one rule.\nIt's never allowed to practice on the real game."
+    sync:
+      mode: "offset"
+      local_s: 0.12
+
+  - id: "02_gym_drill"
+    segment: "gym_nose"
+    tag: "AMBUSH ROOM DRILL"
+    caption: "Fake procedural levels + 18x16 live radar"
+    display_text: "Pit trains locally on a MacBook Pro inside fake ambush rooms, seeing only this block grid and live enemy radar."
+    tagged_text: "Pit trains locally on a MacBook Pro inside fake ambush rooms, seeing only this block grid and live[adj] enemy radar."
+    sync:
+      mode: "offset"
+      local_s: 0.15
+
+  - id: "03_s1_wrap"
+    segment: "stage1_wrap"
+    tag: "BLIND REAL STAGE 1"
+    caption: "Screen-wrap jump on zero prior exposure"
+    display_text: "Drop that 2.4 megabyte brain blind into real Stage 1, and watch this jump. He already gets how the screen wraps from left to right."
+    tagged_text: "Drop that two point four megabyte brain blind into real Stage One, and watch this jump.\nHe already gets how the screen wraps from left to right."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "jump"
+      event_local_s: 18.90
+
+  - id: "04_s1_door"
+    segment: "stage1_door"
+    tag: "SIDE-ROOM DOOR TRAP"
+    caption: "Radar switches modes and Pit slips back out alive"
+    display_text: "Watch this door coming up: older versions walked right in and died trapped. His radar switches modes, and he slips right back out alive."
+    tagged_text: "Watch this door coming up, older versions walked right in and died trapped.\nHis radar switches modes, and he slips right back out alive."
+    sync:
+      mode: "two_anchor_freeze"
+      anchor_word_1: "door"
+      event_1_local_s: 54.82
+      anchor_word_2: "slips"
+      event_2_local_s: 57.50
+
+  - id: "05_cliffhanger"
+    segment: "stage1_high"
+    tag: "2,000 PX • 1 HP"
+    caption: "Clinging to 1 HP in the upper tower"
+    display_text: "Up in the high tower now, and... oof, a heavy hit drops him to his last bar of health at 2,000 pixels."
+    tagged_text: "Up in the high tower now, and... oof, a heavy hit drops him to his last bar of health at two thousand pixels."
+    sync:
+      mode: "single_anchor"
+      anchor_word: "oof"
+      event_local_s: 65.56
+
+  - id: "06_cta"
+    segment: "stage2_tease"
+    tag: "BLIND REAL STAGE 2"
+    caption: "Tap the linked video below for the full blind exam"
+    display_text: "Does Pit actually clear Stage 1, and what happens when I drop him blind into Stage 2? Tap the linked video below to watch the full exam."
+    tagged_text: "Does Pit actually clear Stage One, and what happens when I drop him blind into Stage Two?\nTap the linked video below to watch the full exam."
+    sync:
+      mode: "offset"
+      local_s: 0.15

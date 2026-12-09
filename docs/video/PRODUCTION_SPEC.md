@@ -235,6 +235,7 @@ All production code lives in `tools/video/` inside the repository; all rendered 
 | `tools/video/timeline_sync.py` | Word-aligned anchor solver, opening-frame hold solver, `timeline.json`, `captions.srt` |
 | `tools/video/finalize_speaker.py` | Clean `1920x1080` Pillow HUD/outro renderer + audio stem mix + `-14 LUFS` MP4 mux |
 | `tools/video/render_episode.py` | Deterministic `1.0x` NES replay renderer (`seg1`, `seg2`, `seg3` in isolated subprocesses) |
+| `tools/video/render_short.py` | Native `1080x1920` (`9:16`) YouTube Shorts timeline, kinetic captions, HUD renderer, and `-14 LUFS` mux |
 
 ### Build Command Sequence (Run from `repo/`)
 
@@ -283,8 +284,90 @@ Once an episode is published on YouTube, record and link it consistently across 
 4. **Milestone Log (`MILESTONES.md`):**
    - Fill in the `YouTube` column of the **Summary Table** and the `- **YouTube:**` line in the corresponding milestone section.
 
-### YouTube Textarea Formatting Reminders
-- YouTube descriptions are plain text (not Markdown): use `*bold*`, `_italics_`, bare `https://...` URLs (including `https://github.com/wblakecaldwell/kid-icarus-trainer`), and timestamps at the very start of each line (`0:00 ...`, no leading `- `) so automatic YouTube Chapters work.
+### YouTube Metadata File Format (`youtube-metadata.md` & `short-metadata.md`)
+Store every episode's and Short's upload copy in a uniform, copy-paste-ready Markdown template:
+- H1 header (`# YouTube Upload Metadata — Episode N` or `# YouTube Shorts Upload Metadata — Episode N Short`).
+- Single chosen title line (`## Title: <Exact YouTube Title>`).
+- `## Description` containing a single fenced `text` code block formatted strictly in YouTube plain text (`*bold*`, `_italics_`, bare `https://...` URLs including `https://github.com/wblakecaldwell/kid-icarus-trainer`, timestamps at the very start of each line with no leading `- ` so automatic YouTube Chapters work, and `#Hashtags` inside the code fence).
+- `## Pinned Comment` containing a single fenced `text` code block ready to paste directly after publishing.
 - Upload `captions.srt` in YouTube Studio (**Subtitles -> Upload file -> With timing**) so viewers receive punctuation-accurate captions instead of auto-captions.
 - Keep rendered `.mp4` and `.wav` files out of git; optionally attach the finished `.mp4` and `captions.srt` to a matching GitHub Release tag (e.g., `ep01-pure-gym`).
+
+---
+
+## 10. YouTube Shorts Specification (`1080x1920` Vertical Companion Format)
+
+Every main episode may ship a companion vertical **YouTube Short** (`35` to `55` seconds, strictly `< 60 s`) linking directly to the full episode via YouTube Studio's native **Related video** link. Shorts must be **natively re-rendered at `1080x1920`** from the exact deterministic `1.0x` NES replays — never cropped or zoomed from the `16:9` master.
+
+### 10.1 Visual Reference Frames (`1080x1920`)
+
+| Short State | Reference Frame |
+| --- | --- |
+| **Blind Stage 1 • Side-Room Door Trap** (Glowing `#FB923C` Side-Room Mode badge + kinetic captions) | ![Short Stage 1 Side Room](references/08_short_stage1_sideroom.png) |
+| **Blind Stage 2 Tease + Related Video CTA** (Violet mode pill + `WATCH FULL EPISODE 1` card + bottom-left vector arrow pill) | ![Short Stage 2 CTA](references/09_short_stage2_cta.png) |
+
+### 10.2 Story Arc & Pacing Standard
+- **Target length:** `35` to `55 s` (`< 60 s` hard cap).
+- **Zero-delay hook (`0:00–0:07`):** Open immediately on live `1.0x` gameplay with the Pure-Gym twist; never start with greetings or logos.
+- **Proof + visual reveal (`0:07–0:15`):** Show a fast procedural drill (e.g., ambush room clear) while introducing the `18x16` block grid and `live[adj]` enemy radar.
+- **Anchor-synced real-stage highlights (`0:15–0:35`):** Feature 1 to 2 signature blind moments (such as a screen-wrap jump and a door-trap escape) locked to exact gameplay frames; keep any grounded hold brief (`<= 3.0 s`).
+- **Non-spoiler cliffhanger (`0:35–0:42`):** Escalate to a high-stakes moment (e.g., `1 HP` above `2,000 px`) and cut cleanly *before* the episode's outcome so the viewer has a genuine reason to click through.
+- **Tease + Related Video CTA (`final 6–9 s`):** Cut to a brief unseen-stage tease and direct the viewer to tap the linked full episode below.
+
+### 10.3 Container, Encoding & Loudness Rules
+- **Resolution & Frame Rate:** `1080 x 1920` (`9:16`, `yuv420p`), native NES `60.0998 fps` (`937978/15607`), `H.264` (`libx264`, `-preset fast`, `-crf 17`), `-movflags +faststart`.
+- **Audio & True-Peak Headroom:** Same `Kokoro-82M-bf16` (`am_fenrir`) voice, 4-layer gate, multimodal listen-back, `-56 dBFS` room tone, and `-11.5 dB` word-aligned ducking as long-form episodes. Run two-pass `loudnorm` with `target_i=-14.0` and `target_tp=-2.4` before `AAC-LC 192 kbps` encoding so the final MP4 stays strictly `<= -1.3 dBTP` after AAC inter-sample overshoot.
+- **Full Tail Muxing:** Map `0:v:0`, `1:a:0`, and `2:s:0` (`mov_text`) **without** `-shortest` so a slightly earlier final caption does not clip the `0.55–0.85 s` audio/video fade-out tail.
+
+### 10.4 Exact `1080x1920` Geometry & YouTube Shorts UI Safe Zones
+
+| Element | Coordinates `(x0, y0) -> (x1, y1)` | Dimensions `(w x h)` | Styling & Safe-Zone Behavior |
+| --- | --- | --- | --- |
+| **Top Shorts Safe Margin** | `(0, 0) -> (1080, 136)` | `1080 x 136` | Empty `#0F1219` — clears mobile status bar & Shorts top header |
+| **Compact Header Card** | `(56, 136) -> (1024, 244)` | `968 x 108` | Radius `14 px`, `#161A24`, `KID ICARUS AI • 0% REAL GAME`, mode pill (`x=636..1004`), live `HEIGHT`/`KILLS` bar + readout, and 7 HP pips (active `#34D399`; switches to crimson `#F43F5E` at `1 HP`) |
+| **NES Gameplay Card** | `(168, 256) -> (912, 966)` | `744 x 710` | Centered integer `3x` NES viewport (`720 x 672` at `180, 286`) with red/white hitbox boxes; clears right-side Shorts buttons (`x >= 930` below `y = 950`) |
+| **Kinetic Captions Band** | `(56, 976) -> (920, 1094)` | `864 x 118` | Dedicated center bridge strictly `x <= 920`; word-highlighted `Avenir Next` Bold `42 px` (see Section 10.5) |
+| **AI Vision Card** | `(56, 1104) -> (912, 1598)` | `856 x 494` | Strictly `x <= 912` and `y <= 1598` (100% clear of right action buttons & bottom Shorts chrome) |
+| **18x16 AI World Grid** | `(76, 1146) -> (460, 1578)` | `384 x 432` | `16 x 18` tiles at `TILE = 24 px`, identical color encoding to `16:9` episodes |
+| **World Grid Key** | `(482, 1146) -> (892, 1370)` | `410 x 224` | 7 compact legend rows (`16 x 16` swatches, `28 px` row spacing) |
+| **Live Radar Mode Card** | `(482, 1384) -> (892, 1462)` | `410 x 78` | Default `#1C2230` (`CLIMB RADAR • ACTIVE`); flips to `#402210` fill + `#FB923C` border (`SIDE-ROOM MODE • ACTIVE`) whenever `numbers[9] > 0.5` |
+| **Info / CTA Card** | `(482, 1474) -> (892, 1580)` | `410 x 106` | Shows `2.4 MB NEURAL NETWORK` summary during gameplay; swaps to `#38BDF8`-bordered `WATCH FULL EPISODE 1` card on the final CTA cue |
+| **Related Video Pointer Pill** | `(56, 1612) -> (476, 1668)` | `420 x 56` | Appears only during the final CTA sentence with a gentle `+/- 4 px` vertical bob, pointing directly above YouTube's native Related Video pill |
+| **Bottom Shorts Safe Margin** | `(0, 1602) -> (1080, 1920)` | `1080 x 318` | Reserved for `@ai-blake` handle, Short title, and clickable Related Video link pill (pointer pill sits at top edge `y = 1612..1668` during CTA only) |
+
+### 10.5 Burned-In Kinetic Captions Policy (Shorts Exception)
+- Unlike `16:9` long-form episodes (Section 6), vertical Shorts **include burned-in word-highlighted kinetic captions** in the dedicated center bridge (`y = 976..1094`) so muted mobile viewers retain full context, while still embedding soft `captions.srt` (`mov_text`).
+- Group `display_text` into `3` to `4` word chunks (breaking naturally on clause punctuation), map each word to exact `mlx-whisper` timestamps, draw a `#161A24` rounded pill behind the chunk, and highlight the active spoken word inside a mode-accent pill (`#38BDF8`, `#F59E0B`, `#34D399`, `#C084FC`) with `#0F1219` text.
+- Pre-render all kinetic caption strips, HUD cards, and live numeric glyphs via `uv --with pillow` into `.npy`/`.npz` caches so the `repo/venv` emulator render passes stay pure `numpy` with zero Pillow dependency.
+- **Vector icons only:** Draw downward CTA arrows using Pillow geometry (`rectangle` + `polygon`); never rely on Unicode arrow glyphs (`↓`), which render as missing-glyph boxes in `Avenir Next.ttc`.
+
+### 10.6 Reproducible Shorts Build Sequence & Archive
+Store each episode's Short archive alongside the episode in `docs/video/episodes/epNN-<slug>/` (`short_script.yaml`, `short_captions.srt`, `short-metadata.md`) and write rendered MP4/audio artifacts outside git under `../videos/short-NN-<slug>/`.
+
+```bash
+# 1. Synthesize & 4-layer verify Short cues (same Kokoro am_fenrir voice)
+HF_HUB_OFFLINE=1 \
+  KID_ICARUS_SCRIPT="docs/video/episodes/ep01-pure-gym/short_script.yaml" \
+  KID_ICARUS_VIDEO_WORK_DIR="../videos/short-01-pure-gym/work" \
+  ~/.local/bin/uv run --python 3.12 \
+    --with mlx-audio --with mlx-whisper --with soundfile --with scipy --with numpy \
+    --with pyyaml --with pedalboard --with spacy --with num2words --with transformers \
+    --with torch --with "misaki[en]" --with espeakng-loader --with phonemizer-fork \
+    --with jiwer --with pip \
+    python3 tools/video/synthesize_and_verify.py kokoro_v2
+
+# 2. Compute anchor-locked Short timeline, captions.srt, and pre-rendered HUD + kinetic caption strips
+~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py timeline kokoro_v2
+~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py cards kokoro_v2
+
+# 3. Render deterministic 1080x1920 segments (isolated processes for FCEUmm)
+venv/bin/python tools/video/render_short.py seg1 kokoro_v2
+venv/bin/python tools/video/render_short.py seg2 kokoro_v2
+venv/bin/python tools/video/render_short.py seg3 kokoro_v2
+
+# 4. Mix stems, two-pass -14.0 LUFS / -2.4 dBTP loudnorm, and mux final Short MP4
+~/.local/bin/uv run --python 3.12 --with pillow --with numpy --with pedalboard --with soundfile --with scipy \
+  python3 tools/video/render_short.py mux kokoro_v2
+```
+- After uploading in YouTube Studio, link the full episode under **Details -> Related video** so the clickable link pill appears directly beneath the bottom-left CTA pointer.
 
