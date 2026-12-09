@@ -333,13 +333,18 @@ class TestGymSafetyAndDecoyDoors(unittest.TestCase):
         self.assertGreaterEqual(len(lvl.floors), 8)
         self.assertGreaterEqual(lvl.platforms[-1].row, 28)
 
+        elvl = gym_maker.make_level("endurance", 1)
+        self.assertEqual(elvl.screens, 4)
+        self.assertGreaterEqual(len(elvl.floors), 12)
+        self.assertGreaterEqual(elvl.platforms[-1].row, 44)
+
         cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
         cfg["pool"] = "test-1"
         cfg["buttons"] = "clean"
         cfg["arch"] = "map_v2"
         cfg["view"] = {"style": "map", "obs_version": 2, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
         cfg["kinds"] = {"flat": 1}
-        cfg["enemies"] = {"share": 1.0, "lowest_health": 3, "heavy_share": 0.5}
+        cfg["enemies"] = {"share": 1.0, "lowest_health": 3, "heavy_share": 0.5, "heavy_sources": [5, 7, 13, 22, 25, 40], "swarm_share": 0.5}
         env = GymEnv(cfg)
         try:
             obs, _ = env.reset(seed=0)

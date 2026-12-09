@@ -117,6 +117,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -241,6 +247,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -288,6 +300,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -334,6 +352,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -379,6 +403,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -403,6 +433,12 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -414,3 +450,56 @@ pools:
   - 050-v2_upper
   - 051-v2_combat_upper
   - 052-v2_push
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
+- name: composite-3
+  made: '2026-12-09'
+  for: training
+  seeds:
+    endurance:
+    - 0
+    - 180
+  used_by:
+  - 053-v2_reaper_endurance
+  - 053-v2_reaper_endurance
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
+- name: composite-4
+  made: '2026-12-09'
+  for: training
+  seeds:
+    gauntlet:
+    - 0
+    - 160
+  used_by:
+  - 054-v2_gauntlet_balanced
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
+- name: composite-5
+  made: '2026-12-09'
+  for: training
+  seeds:
+    steps:
+    - 0
+    - 150
+  used_by:
+  - 055-v2_steps_balanced
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps
+- name: composite-6
+  made: '2026-12-09'
+  for: training
+  seeds:
+    alcove:
+    - 0
+    - 150
+  used_by:
+  - 056-v2_combat_alcove
+  - 057-v2_swarm_steps

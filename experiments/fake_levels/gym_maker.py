@@ -222,6 +222,20 @@ def make_level(kind, seed):
         return _make_composite(kind, seed)
     if kind == "upper":
         return _make_upper(kind, seed)
+    if kind == "endurance":
+        return _make_upper(kind, seed, screens=ENDURANCE_SCREENS, key=ENDURANCE_KEY,
+                           min_row=42, min_platforms=12, max_segments=11)
+    if kind == "gauntlet":
+        return _make_upper(kind, seed, screens=GAUNTLET_SCREENS, key=GAUNTLET_KEY,
+                           min_row=42, min_platforms=12, max_segments=11, include_cave_band=True)
+    if kind == "steps":
+        return _make_upper(kind, seed, screens=STEPS_SCREENS, key=STEPS_KEY,
+                           min_row=26, min_platforms=9, max_segments=8,
+                           include_cave_band=True, include_step_ups=True)
+    if kind == "alcove":
+        return _make_upper(kind, seed, screens=ALCOVE_SCREENS, key=ALCOVE_KEY,
+                           min_row=26, min_platforms=9, max_segments=8,
+                           include_cave_band=True, include_step_ups=True, include_alcoves=True)
     if kind in SHAPES:
         return _make_shaped(kind, seed)
     recipe = RECIPES[kind]
@@ -1259,13 +1273,22 @@ def _make_composite(kind, seed):
 # tighter screen-wrap jumps, and steeper vertical thin-floor chains.
 UPPER_KEY = 107
 UPPER_SCREENS = 3
+ENDURANCE_KEY = 109
+ENDURANCE_SCREENS = 4
+GAUNTLET_KEY = 113
+GAUNTLET_SCREENS = 4
+STEPS_KEY = 117
+STEPS_SCREENS = 3
+ALCOVE_KEY = 123
+ALCOVE_SCREENS = 3
 UPPER_NARROW_THIN = tuple(floor for floor in COMPOSITE_THIN if floor.width <= 2)
 UPPER_NARROW_SOLID = tuple(floor for floor in COMPOSITE_SOLID if floor.width <= 3)
 
 
-def _make_upper(kind, seed):
-    random = np.random.default_rng([UPPER_KEY, seed])
-    top = UPPER_SCREENS * ROWS
+def _make_upper(kind, seed, screens=UPPER_SCREENS, key=UPPER_KEY, min_row=26, min_platforms=8, max_segments=7,
+                include_cave_band=False, include_step_ups=False, include_alcoves=False):
+    random = np.random.default_rng([key, seed])
+    top = screens * ROWS
     max_row = top - CEILING_ROWS
 
     for _attempt in range(50):
@@ -1312,16 +1335,187 @@ def _make_upper(kind, seed):
             platforms.append(new)
             return new
 
-        for _ in range(7):
+        for _ in range(max_segments):
             if here.row >= max_row - 5:
                 break
             choices = ["narrow_thin_chain", "narrow_thin_chain", "wrap_jumps", "staggered_ledges", "mini_shaft"]
+            if include_alcoves:
+                choices = ["dead_end_detour", "dead_end_detour", "walled_thin", "walled_thin", "step_ups", "cave_band", "narrow_thin_chain", "wrap_jumps"]
+            elif include_step_ups:
+                choices = ["step_ups", "step_ups", "step_ups", "cave_band", "narrow_thin_chain", "wrap_jumps", "staggered_ledges"]
+            elif include_cave_band:
+                choices = ["cave_band", "cave_band", "narrow_thin_chain", "wrap_jumps", "staggered_ledges", "mini_shaft"]
             if last_seg in choices:
                 choices = [c for c in choices if c != last_seg]
             seg = choices[int(random.integers(len(choices)))]
             last_seg = seg
 
-            if seg == "narrow_thin_chain":
+            if seg == "dead_end_detour":
+                # Place a decoy dead-end pocket (solid ledge + blocking wall/overhang) on one side while
+                # routing the real proven path cleanly around the opposite side, training dead-end escape & backtracking.
+                if here.row + 7 > max_row - 3:
+                    continue
+                wall_b = COMPOSITE_SOLID_1[random.integers(len(COMPOSITE_SOLID_1))]
+                # Build real upward exit on `way` side first (2-3 steps).
+                route_way = way if random.random() < 0.5 else -way
+                f3 = tuple(f for f in COMPOSITE_SOLID if f.width in (3, 4))
+                floor1 = f3[random.integers(len(f3))]
+                leave = here.end(route_way)
+                dist = int(random.choice((2, 3)))
+                land_col = (leave.column + route_way * dist) % COLUMNS
+                col1 = land_col if route_way > 0 else land_col - floor1.width + 1
+                if not (0 <= col1 and col1 + floor1.width <= COLUMNS):
+                    route_way = -route_way
+                    leave = here.end(route_way)
+                    land_col = (leave.column + route_way * dist) % COLUMNS
+                    col1 = land_col if route_way > 0 else land_col - floor1.width + 1
+                p1 = add_jump(here, here.row + 2, col1, floor1, route_way)
+                if p1 is None:
+                    continue
+                # Place a tempting dead-end ledge on the opposite side of `here` capped by a low solid roof & wall.
+                decoy_way = -route_way
+                decoy_start = here.end(decoy_way).column + decoy_way * 2
+                d_cols = [decoy_start + decoy_way * k for k in range(3)]
+                if all(1 <= c < COLUMNS - 1 for c in d_cols):
+                    d_row = here.row + 2
+                    blocked = set()
+                    for p in platforms:
+                        for pr, pc in p.cells():
+                            for dr in (-1, 0, 1):
+                                for dc in (-1, 0, 1):
+                                    blocked.add((pr + dr, pc + dc))
+                    decoy_cells = [(d_row, c) for c in d_cols]
+                    roof_cells = [(d_row + 3, c) for c in d_cols]
+                    wall_col = d_cols[-1] + decoy_way
+                    wall_cells = [(d_row + dr, wall_col) for dr in range(0, 4)] if 0 <= wall_col < COLUMNS else []
+                    all_decoy = decoy_cells + roof_cells + wall_cells
+                    if not any(cell in blocked for cell in all_decoy):
+                        for r_c, c_c in all_decoy:
+                            scenery.append(Platform(r_c, c_c, wall_b))
+                here, way = p1, route_way
+
+            elif seg == "walled_thin":
+                # Thin floor tucked directly next to a 3-block vertical solid wall pillar (like ==#),
+                # training clean vertical alignment under thin ledges without bonking adjacent walls.
+                if here.row + 6 > max_row - 3:
+                    continue
+                wall_b = COMPOSITE_SOLID_1[random.integers(len(COMPOSITE_SOLID_1))]
+                thin_2 = tuple(f for f in COMPOSITE_THIN if f.width == 2)
+                floor_t = thin_2[random.integers(len(thin_2))]
+                up = int(random.choice((2, 3)))
+                dist = int(random.choice((2, 3)))
+                leave = here.end(way)
+                land_col = (leave.column + way * dist) % COLUMNS
+                col = land_col if way > 0 else land_col - floor_t.width + 1
+                if not (1 <= col and col + floor_t.width <= COLUMNS - 1):
+                    way = -way
+                    leave = here.end(way)
+                    land_col = (leave.column + way * dist) % COLUMNS
+                    col = land_col if way > 0 else land_col - floor_t.width + 1
+                if not (1 <= col and col + floor_t.width <= COLUMNS - 1):
+                    continue
+                p_thin = add_jump(here, here.row + up, col, floor_t, way)
+                if p_thin is None:
+                    continue
+                # Add a 3-block vertical pillar on the far side of the thin floor (clear of the jump corridor).
+                pillar_col = p_thin.column + p_thin.floor.width if way > 0 else p_thin.column - 1
+                if 0 <= pillar_col < COLUMNS:
+                    occupied = {cell for p in platforms for cell in p.cells()}
+                    pillar_cells = [(p_thin.row + dr, pillar_col) for dr in (0, 1, 2) if p_thin.row + dr <= max_row]
+                    if pillar_cells and not any(cell in occupied for cell in pillar_cells):
+                        for r_c, c_c in pillar_cells:
+                            scenery.append(Platform(r_c, c_c, wall_b))
+                here = p_thin
+
+            elif seg == "step_ups":
+                # Stepped solid terrain: adjacent 1-block and 2-block step-ups (dist=1, up=1..2)
+                # including thin-floor-to-adjacent-solid-step transitions and optional overhead roofs.
+                n_steps = int(random.integers(3, 6))
+                step_way = way if random.random() < 0.7 else -way
+                wall_b = COMPOSITE_SOLID_1[random.integers(len(COMPOSITE_SOLID_1))]
+                for _ in range(n_steps):
+                    if here.row + 4 > max_row - 3:
+                        break
+                    up = int(random.choice((1, 1, 1, 2)))
+                    dist = 1 if (up == 1 and random.random() < 0.85) else int(random.choice((1, 2)))
+                    pool_f = tuple(f for f in COMPOSITE_SOLID if f.width in (2, 3, 4))
+                    if random.random() < 0.25:
+                        pool_f = tuple(f for f in COMPOSITE_THIN if f.width == 2)
+                    floor = pool_f[random.integers(len(pool_f))]
+                    leave = here.end(step_way)
+                    land_col = (leave.column + step_way * dist) % COLUMNS
+                    col = land_col if step_way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        step_way = -step_way
+                        leave = here.end(step_way)
+                        land_col = (leave.column + step_way * dist) % COLUMNS
+                        col = land_col if step_way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        break
+                    nxt = Platform(here.row + up, col, floor)
+                    # Check clearance against older platforms (allow direct adjacency to `here`).
+                    if any(_near(nxt, old) for old in platforms if old is not here):
+                        break
+                    size = SHORT if dist <= 2 else MEDIUM
+                    step = Step(JUMP, step_way, leave, nxt.end(-step_way), size)
+                    corridor = _corridor(step, (here, nxt))
+                    if any(_inside(old, corridor) for old in platforms if old is not here):
+                        break
+                    steps.append(step)
+                    platforms.append(nxt)
+                    # Optionally add a 1-block solid backing underneath step-up to look like solid stepped terrain.
+                    if not floor.thin and dist == 1 and up == 1 and nxt.row - 1 > START_ROW:
+                        for c_fill in range(nxt.column, nxt.column + floor.width):
+                            if not any((nxt.row - 1, c_fill) in p.cells() for p in platforms):
+                                scenery.append(Platform(nxt.row - 1, c_fill, wall_b))
+                    here = nxt
+                way = step_way
+
+            elif seg == "cave_band":
+                # Low-roof horizontal walk followed by straight-up breakout through a thin floor.
+                if here.row + 6 > max_row - 3:
+                    continue
+                up = int(random.choice((2, 3)))
+                f4 = [f for f in COMPOSITE_SOLID if f.width == 4]
+                if not f4:
+                    continue
+                land_f = f4[random.integers(len(f4))]
+                walk_f = f4[random.integers(len(f4))]
+                leave = here.end(way)
+                if way > 0 and leave.column + 2 + 8 > COLUMNS:
+                    way = -1
+                    leave = here.end(way)
+                elif way < 0 and leave.column - 2 - 7 < 0:
+                    way = 1
+                    leave = here.end(way)
+                dist = 2
+                land_col = leave.column + way * dist
+                col1 = land_col if way > 0 else land_col - 3
+                col2 = col1 + 4 if way > 0 else col1 - 4
+                if not (0 <= col1 and col1 + 4 <= COLUMNS and 0 <= col2 and col2 + 4 <= COLUMNS):
+                    continue
+                p1 = add_jump(here, here.row + up, col1, land_f, way)
+                if p1 is None:
+                    continue
+                p2 = Platform(p1.row, col2, walk_f)
+                steps.append(Step(WALK, way, p1.end(way), p2.end(-way)))
+                platforms.append(p2)
+                roof_row = p2.row + 3
+                wall_b = COMPOSITE_SOLID_1[random.integers(len(COMPOSITE_SOLID_1))]
+                far_col = p2.end(way).column
+                for c in range(p2.column, p2.column + 4):
+                    if c != far_col:
+                        scenery.append(Platform(roof_row, c, wall_b))
+                thin_2 = [f for f in COMPOSITE_THIN if f.width == 2]
+                exit_thin = thin_2[random.integers(len(thin_2))]
+                tcol = far_col if (far_col + 2 <= COLUMNS and way > 0) else max(0, far_col - 1)
+                p3 = add_jump(p2, roof_row, tcol, exit_thin, way, allow_straight=True)
+                if p3 is None:
+                    ok = False
+                    break
+                here = p3
+
+            elif seg == "narrow_thin_chain":
                 n_steps = int(random.integers(3, 5))
                 for _ in range(n_steps):
                     if here.row + 3 > max_row - 3:
@@ -1453,7 +1647,7 @@ def _make_upper(kind, seed):
                     break
                 here, way = p_exit, out_way
 
-        if not ok or len(platforms) < 8 or here.row < 26:
+        if not ok or len(platforms) < min_platforms or here.row < min_row:
             continue
 
         if here.floor.width < 3 or here.floor.thin:
@@ -1475,9 +1669,9 @@ def _make_upper(kind, seed):
         door = Platform(here.row + EXIT_DOOR.height, far.column, EXIT_DOOR)
         steps.append(Step(DOOR, way, Block(here.row, far.column - way), far))
         platforms.append(door)
-        return Level(kind, seed, UPPER_SCREENS, tuple(platforms), tuple(steps), tuple(scenery))
+        return Level(kind, seed, screens, tuple(platforms), tuple(steps), tuple(scenery))
 
-    raise ValueError(f"{kind} seed {seed}: no upper level fit")
+    raise ValueError(f"{kind} seed {seed}: no {kind} level fit")
 
 
 def to_screens(level, door=True):

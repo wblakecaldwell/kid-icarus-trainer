@@ -17,6 +17,8 @@ is an experiment outcome; it sets no floor and is not a result.
 """
 
 import csv
+import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -46,17 +48,29 @@ def make_env(config):
     return build
 
 
+def save_model_atomic(model, target):
+    """Save an SB3 model via a temporary zip file and atomic rename so interrupts never leave a partial file."""
+    target = Path(target)
+    final_path = target if target.suffix == ".zip" else target.with_suffix(target.suffix + ".zip")
+    tmp_path = final_path.with_name(f".{final_path.name}.tmp.zip")
+    model.save(tmp_path)
+    os.replace(tmp_path, final_path)
+
+
 class Progress(BaseCallback):
     def __init__(self, seconds, out, frames_per_step, kinds, save_every_seconds=SAVE_EVERY_SECONDS,
-                 lr_start=None, lr_end=0.0, critic_warmup_rollouts=0):
+                 lr_start=None, lr_end=0.0, critic_warmup_rollouts=0, stop_flag=None):
         super().__init__()
         self.seconds, self.out, self.frames_per_step, self.kinds = seconds, out, frames_per_step, kinds
         self.save_every_seconds = save_every_seconds
         self.lr_start, self.lr_end = lr_start, lr_end
         self.critic_warmup_rollouts = int(critic_warmup_rollouts)
+        self.stop_flag = stop_flag if stop_flag is not None else {"requested": False}
         self.rollout_count = 0
         self._critic_only = False
         self.episodes = []
+        self.file = None
+        self.attempts_file = None
 
     def _set_critic_only(self, enabled):
         self._critic_only = enabled
@@ -93,7 +107,7 @@ class Progress(BaseCallback):
                 self.episodes.append(info["episode_summary"])
                 self.attempts.writerow([round((time.time() - self.began) / 60, 2)]
                                        + [info["episode_summary"][column] for column in ATTEMPT_COLUMNS[1:]])
-        return time.time() - self.began < self.seconds
+        return (not self.stop_flag["requested"]) and (time.time() - self.began < self.seconds)
 
     def _on_rollout_end(self):
         elapsed = time.time() - self.began
@@ -127,12 +141,19 @@ class Progress(BaseCallback):
                 pg["lr"] = cur_lr
         if time.time() - self.saved > self.save_every_seconds:
             self.saved = time.time()
-            self.model.save(self.out / "model")
-            self.model.save(self.out / f"model_at_{round(elapsed / 60)}_minutes")
+            save_model_atomic(self.model, self.out / "model")
+            save_model_atomic(self.model, self.out / f"model_at_{round(elapsed / 60)}_minutes")
+
+    def close_logs(self):
+        if self.file is not None and not self.file.closed:
+            self.file.flush()
+            self.file.close()
+        if self.attempts_file is not None and not self.attempts_file.closed:
+            self.attempts_file.flush()
+            self.attempts_file.close()
 
     def _on_training_end(self):
-        self.file.close()
-        self.attempts_file.close()
+        self.close_logs()
 
 
 def widening(start, envs):
@@ -219,6 +240,7 @@ def main():
         network = {"policy_kwargs": {"features_extractor_class": extractor}}
     ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init", "critic_warmup_rollouts")}
     lr_start = float(ppo_kwargs["learning_rate"])
+    ppo_kwargs["learning_rate"] = lr_start
     lr_end = float(config["ppo"].get("lr_end", 0.0))
     bc_init = config["ppo"].get("bc_init", "")
     critic_warmup_rollouts = int(config["ppo"].get("critic_warmup_rollouts", 0))
@@ -247,11 +269,30 @@ def main():
             saved_bc = PPO.load(bc_path, device=config["device"])
             model.policy.load_state_dict(saved_bc.policy.state_dict())
             print("initialized policy weights from BC checkpoint:", bc_path, flush=True)
+    stop_flag = {"requested": False}
+
+    def _handle_stop(signum, _frame):
+        if stop_flag["requested"]:
+            signal.signal(signum, signal.SIG_DFL)
+            raise KeyboardInterrupt
+        stop_flag["requested"] = True
+        sig_name = signal.Signals(signum).name
+        print(f"[train] {sig_name} received; finishing current step and saving checkpoint...", flush=True)
+
+    signal.signal(signal.SIGINT, _handle_stop)
+    signal.signal(signal.SIGTERM, _handle_stop)
+
     cb = Progress(minutes * 60, out, config["frames_per_step"], kinds, save_every_seconds=save_every,
-                  lr_start=lr_start, lr_end=lr_end, critic_warmup_rollouts=critic_warmup_rollouts)
-    model.learn(total_timesteps=10 ** 12, callback=cb)
-    model.save(out / "model")
-    envs.close()
+                  lr_start=lr_start, lr_end=lr_end, critic_warmup_rollouts=critic_warmup_rollouts,
+                  stop_flag=stop_flag)
+    try:
+        model.learn(total_timesteps=10 ** 12, callback=cb)
+    except KeyboardInterrupt:
+        print("[train] interrupted during update; saving latest weights...", flush=True)
+    finally:
+        cb.close_logs()
+        save_model_atomic(model, out / "model")
+        envs.close()
     print("saved", out, flush=True)
 
 

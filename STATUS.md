@@ -1,46 +1,46 @@
 # STATUS.md — Kid Icarus Solver
 
-Updated: 2026-12-08 | Mode: **Pure Gym (0% real stages)** | Compute: Apple Silicon (M5 Pro local)
+Updated: 2026-12-09 | Mode: **Pure Gym (0% real stages)** | Compute: Apple Silicon (M5 Pro local)
 
 ## Current Pure-Gym Champion
 
-- **Overall Champion (Stage 1 Blind & Balanced):** `052-v2_push/model` (`best_model.zip`, 525K params / 2.3 MB, `obs_version=2`, `arch=map_v2`, `buttons=clean`, 0% real stages)
-  - **Stage 1 (blind zero-shot):** median **1,768 px** (1,647 px noisy, p90 **2,297 px**, max **2,565 px**), 93–100% side-room survival (+132 px blind / +160 px noisy over `048-v2_final`)
-  - **Stage 2 (blind zero-shot):** median **1,262 px** (1,025 px noisy, p90 **1,829 px**, max **2,146 px**), 7/50 blind falls (+334 px blind / +89 px noisy over `048-v2_final`)
-  - **Held-out Gym (`test-1`):** **273/308 (88.6%)** no-enemies, **268/308 (87.0%)** w/ enemies (`hp_lost=0.66`), **36/50 (72.0%)** random-HP nose rooms
-- **Category Specialists (same 049–052 Pure-Gym lineage):**
-  - **First Blind Zero-Shot Stage 1 Clears:** `049-v2_safe` (**1/50** D-007 noisy clear, **2,678 px**) and `051-v2_combat_upper` (**1/50** D-007 noisy clear, **2,658 px**, noisy median **1,755 px**, blind p90 **2,390 px**, Gym w/ enemies **277/308 = 89.9%**, Nose rooms **41/50 = 82.0%**)
-  - **Stage 2 Distance Leader:** `050-v2_upper` (blind median **1,281 px** / noisy **1,180 px**, p90 **1,958 / 1,829 px**, max **2,150 px**)
+- **Overall Champion:** `057-v2_swarm_steps/model` (`best_model.zip`, 525K params / 2.3 MB, `obs_version=2`, `arch=map_v2`, `buttons=clean`, 0% real stages)
+  - **Stage 1 (blind zero-shot):** **2/50 clears (4.0%)**, median **2,004 px** (first >2,000 px! +236 px vs `052`, +206 px vs 10%-real `042@60`), p90 **2,500 px**, max **2,666 px**, **0/50 stalls**, **0/19 side-room deaths (100% survival)**
+  - **Stage 1 (D-007 noisy):** **2/50 clears (4.0%, 4/100 total Stage 1 clears)**, median **1,704 px**, p90 **2,389 px**, max **2,667 px**, **0/50 stalls**
+  - **Stage 2 (blind / D-007 noisy):** median **1,339 px** (all-time low **4/50 falls**, max 2,096 px) / **1,289 px** (max 2,155 px), **0 start stalls**, **0/2 side-room deaths**
+  - **Held-out Gym (`test-1`):** **280/308 (90.9%)** no-enemies, **287/308 (93.2%)** w/ enemies (`hp_lost=0.59`, `kills=0.31`), **42/50 (84.0%)** random-HP nose rooms
+- **Stage 2 Distance Leader:** `053-v2_reaper_endurance/model` (**1,403 px** blind / **1,348 px** noisy, max **2,197 px**, 1/1 S1 clears, 0/64 side-room deaths)
 
 ## Leaderboard (seed=100, `experiments/bench.py`)
 
-| Run / Copy | Arch / Real% | Gym (no-en / en) | Nose (rand HP) | Stage 1 blind / noisy (med px) | Stage 2 blind / noisy (med px) | Clears S1 / S2 |
+| Run / Copy | Arch / Real% | Gym (no-en / en) | Nose (rand HP) | Stage 1 blind / noisy (med px) | Stage 2 blind / noisy (med px) | Clears S1 (b/n) / S2 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **`052-v2_push`** | `map_v2` / 0% | 273/308 / 268/308 | 36/50 (72%) | **1,768** / 1,647 (max 2,565) | 1,262 / 1,025 (max 2,146) | 0 / 0 |
-| `051-v2_combat_upper` | `map_v2` / 0% | 272/308 / **277/308** | **41/50 (82%)** | 1,517 / **1,755** (p90 2,390, max **2,658**) | 1,262 / 994 (max 1,995) | **1*** / 0 |
-| `050-v2_upper` | `map_v2` / 0% | 257/308 / 267/308 | 40/50 (80%) | 1,682 / 1,695 (p90 2,246) | **1,281** / **1,180** (max **2,150**) | 0 / 0 |
-| `049-v2_safe` | `map_v2` / 0% | 273/308 / 272/308 | 28/50 (56%) | 1,480 / 1,482 (max **2,678**) | 1,168 / 1,001 (max 2,002) | **1*** / 0 |
-| `048-v2_final` *(prev)* | `map_v2` / 0% | **275/308** / 263/308 | 34/50 (68%) | 1,636 / 1,487 (max 2,518) | 928 / 936 (max 1,828) | 0 / 0 |
-| `042@60` *(ref)* | `map` v1 / 10% | 262/308 / 236/308 | 25/50 (50%) | 1,798 / 1,754 (max 2,438) | 859 / 709 (max 1,814) | 0 / 0 |
+| **`057-v2_swarm_steps`** | `map_v2` / 0% | **280/308** / **287/308** | 42/50 (84%) | **2,004** / 1,704 (p90 **2,500**) | 1,339 / 1,289 (4 falls) | **2 / 2** / 0 |
+| `053-v2_reaper_endurance` | `map_v2` / 0% | 278/308 / 271/308 | 38/50 (76%) | 1,734 / 1,746 (p90 2,454) | **1,403** / **1,348** (max **2,197**) | 1 / 1 / 0 |
+| `055-v2_steps_balanced@60` | `map_v2` / 0% | 266/308 / 277/308 | 42/50 (84%) | 1,796 / **1,747** (9 falls) | 1,259 / 841 (6 falls) | 0 / 0 / 0 |
+| `054-v2_gauntlet_balanced` | `map_v2` / 0% | 276/308 / 274/308 | 33/50 (66%) | 1,604 / 1,676 (p90 **2,504**, max **2,681**) | 1,121 / 1,295 (p90 **1,830**) | 1 / **2** / 0 |
+| `052-v2_push` *(prev)* | `map_v2` / 0% | 273/308 / 268/308 | 36/50 (72%) | 1,768 / 1,647 (max 2,565) | 1,262 / 1,025 (max 2,146) | 0 / 0 / 0 |
+| `042@60` *(ref)* | `map` v1 / 10% | 262/308 / 236/308 | 25/50 (50%) | 1,798 / 1,754 (max 2,438) | 859 / 709 (max 1,814) | 0 / 0 / 0 |
 
-*\*Blind zero-shot D-007 noisy Stage 1 clear (0% real stages in training).*
+## Completed Overnight Session (2026-12-09, Pure Gym `053`–`057`)
 
-## Completed Session (2026-12-08, Pure Gym 049–052)
+1. **Graceful stop + atomic checkpoints (`train.py`):** Added `SIGINT`/`SIGTERM` handler and atomic `.tmp.zip -> .zip` saves (~2–5s clean exit, zero lost progress).
+2. **Combat wave coverage + 2x dual-slot swarm synthesis (`env.py`, `config.yaml`):**
+   - Fixed `battle.sources` blind spot (0 Reaper/Reapette screens) via `enemies.heavy_sources` covering Reapers (`9/10/104/105`), Blue/Red Fliers (`65/66/81`), Snakes (`17`), and Nettlers (`24`).
+   - Added `enemies.swarm_share` pairing active Slot-A + Slot-B NES spawners simultaneously (~2x density, up to 6–7 hostiles on screen while climbing).
+3. **4 new procedural gym pools (`gym_maker.py`, `composite-3`..`composite-6`):** `endurance` (84 4-screen climbs), `gauntlet` (72 4-screen overhang+narrow climbs), `steps` (36 adjacent 1-block solid step-up climbs), and `alcove` (35 dead-end pocket + walled thin-floor climbs).
+4. **5-round Pure-Gym ratchet (`053` -> `057`, ~6.5 hrs PPO on M5 Pro):**
+   - `053-v2_reaper_endurance`: First dual blind+noisy S1 clears (1/1), S2 jumped to 1,403/1,348 px, 0/64 side-room deaths, Gym >90%.
+   - `054-v2_gauntlet_balanced`: First multi-clear (3/100 S1 clears, noisy p90 2,504 px, max 2,681 px).
+   - `055-v2_steps_balanced`: Eliminated 1000–1199 px blind stalls (8 -> 0/50); `@85` hit 1,908 px S1 blind & 88% nose rooms, `@60` hit 9 S1 / 6 S2 falls.
+   - `056-v2_combat_alcove` *(reverted)*: Proved `per_health_point_lost=2.8` + `battle.share=0.08` causes start-camping (41/50 S2 stalls); keep `per_health_point_lost` in `2.0–2.2` and `battle.share=0.0`.
+   - `057-v2_swarm_steps`: Reverted to `053` + added `swarm_share=0.25` + `steps` + `endurance`/`gauntlet`/`alcove` -> **4/100 S1 clears (2/50 blind + 2/50 noisy)**, **2,004 px S1 blind median** (0 stalls), **93.2% Gym w/ enemies**, and **4/50 Stage 2 blind falls**.
 
-1. **Safety & anti-detour gym upgrades (`env.py`, `config.yaml`, `bench.py`):** Added `enemies.lowest_health` (randomized starting HP on enemy climbs), `enemies.heavy_share` (high-density wave sampling from `battle.sources`), procedural `decoy_doors` (non-exit mid-stage doors), and standardized `test-1` gym evaluation in `bench.py`.
-2. **Side-room exit observation bug fix (`experiments/train_screen/env.py`):** Diagnosed that NES RAM `0x3B` retains the last-visited room ID permanently after exiting Room 34, causing `ScreenEnv` to keep `in_room=True` and blind Pit back on Stage 1. Switched side-room detection to active layout pointer `0x49..0x4A` (`0x77C5 <= ptr < 0x7FF0`), raising Stage 1 side-room survival from ~0–15% to **93–100%** (covered by unit test in `tests/test_env_parity.py`).
-3. **3-screen upper-stage procedural pool (`gym_maker.py`, pool `composite-2`):** Added 104 proven 3-screen `upper` climbs with narrow 1–2 block ledges, forced screen-wrap jumps, and vertical thin-floor chains.
-4. **4-round Pure-Gym progression (`049` -> `052`, ~5 hrs PPO on M5 Pro):**
-   - `049-v2_safe` (60m): First-ever Pure-Gym blind Stage 1 clear (1/50 noisy, 2,678 px), Stage 1 falls cut 5x (25 -> 5/50), Stage 2 blind +240 px (1,168 px).
-   - `050-v2_upper` (75m): Added `composite-2` + `heavy_share=0.35` + `nose_room.share=0.28`; nose rooms hit 80%, Stage 2 hit 1,281 px blind / 1,180 px noisy (max 2,150 px).
-   - `051-v2_combat_upper` (85m): High-intensity low-HP combat (`enemies.share=0.90`, `heavy_share=0.55`, `lowest_health=1`, `per_health_point_lost=2.5`, `ent_coef=0.004`); hit 89.9% gym w/ enemies, 82% nose rooms, Stage 1 noisy 1,755 px + 1/50 clear (2,658 px), and Stage 2 falls down to 5/50, but low entropy caused 11/50 early `0-199 px` blind stalls.
-   - `052-v2_push` (75m): Restored `ent_coef=0.006`, `per_health_point_lost=2.0`, `enemies.lowest_health=2`, `per_kill=0.45`; eliminated early blind stalls (11 -> 2/50) and set a new Stage 1 blind median record (**1,768 px**, p90 **2,297 px**, max **2,565 px**) with Stage 2 at **1,262 px** blind.
+## Known Blockers (Next Session)
 
-## Known Blockers (for Multi-Clear Stage 1 & Stage 2 Consistency)
-
-- **Stage 1 upper-screen attrition (`1600-2565 px`):** Side-room deaths are solved (93–100% survival) and Pit reaches the top screens regularly (p90 `2,297–2,390 px`, two blind clears in `049`/`051`), but late narrow-ledge falls (`18/50` in `052`) and cumulative flier damage (`enemy_105`, `enemy_65`, `enemy_66`, `enemy_9`) cut off most runs 1–2 screens below the exit.
-- **Stage 2 sustained enemy waves (`1200-2150 px`):** Falls are now rare (`5–7/50` blind), leaving enemy attrition (`enemy_9`, `enemy_105`, `enemy_17`, `enemy_10` — ~40/50 deaths) as the dominant blocker to reaching Stage 2's exit (~3,100 px).
+- **Stage 1 upper-screen attrition (`1600–2599 px`):** `057` reaches 2,004 px median / 2,500 px p90 with 0 stalls, leaving late falls (15/50) and Reapette/Blue-Flier attrition (`enemy_9: 11`, `enemy_65/66: 11`) as the final gap from 4% -> 20%+ blind Stage 1 clear rate.
+- **Stage 2 sustained enemy waves (`1200–1799 px`):** Falls are down to **4/50** blind (8%!), leaving cumulative Snake/Reaper damage (`enemy_17: 11` blind / `18` noisy, `enemy_105: 11`, `enemy_9: 8`) as ~90% of Stage 2 blind deaths.
 
 ## Next Step
 
-- Focus Pure-Gym training on **sustained 4-screen endurance & anti-flier combat**: add 4-screen `upper` climbs with continuous heavy flier/reaper waves (`heavy_share=0.65`) and moderate `ent_coef=0.005` to convert 2,300–2,565 px Stage 1 runs into consistent multi-clear blind Stage 1 runs and push Stage 2 past 2,500 px.
+- Continue from `057-v2_swarm_steps/model` with higher **dual-slot swarm climbing share** (`swarm_share=0.35–0.40`, weighted toward Snake+Reaper and Flier+Reaper slot pairs, `lowest_health=2`, `per_health_point_lost=2.1`, `per_kill=0.65`, `battle.share=0.0`) and 5-screen endurance climbs to push Stage 1 blind clears into double digits and Stage 2 past 2,000 px median.

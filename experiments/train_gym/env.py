@@ -255,19 +255,37 @@ class GymEnv(ScreenEnv):
         if getattr(self, "battle", False):
             sources = list(self.config["battle"]["sources"])
             chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+            rows = [[table[screen] for screen in chosen] for table in self.world_enemies]
         else:
-            heavy_share = float(self.config.get("enemies", {}).get("heavy_share", 0.0))
-            if heavy_share > 0.0:
-                heavy_sources = list(self.config.get("battle", {}).get("sources", sources))
-                chosen = [
-                    int(self.np_random.choice(heavy_sources if self.np_random.random() < heavy_share else sources))
-                    for _ in range(level.screens)
-                ]
+            swarm_share = float(self.config.get("enemies", {}).get("swarm_share", 0.0))
+            if swarm_share > 0.0 and self.np_random.random() < swarm_share:
+                # Dual-slot swarm synthesis: pair an active Slot-A spawner (tables 0-1) with an active
+                # Slot-B spawner (tables 2-3) from world-1 enemy tables on every screen (~2x density).
+                t0, t1, t2, t3 = self.world_enemies
+                slot_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s]]
+                slot_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s]]
+                rows = [[], [], [], []]
+                for _ in range(level.screens):
+                    a0, a1 = slot_a[int(self.np_random.integers(len(slot_a)))]
+                    b0, b1 = slot_b[int(self.np_random.integers(len(slot_b)))]
+                    rows[0].append(a0)
+                    rows[1].append(a1)
+                    rows[2].append(b0)
+                    rows[3].append(b1)
             else:
-                chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
-        for address, table in zip(levels.ENEMY_TABLES, self.world_enemies):
-            levels._poke(self.emulator, address, [table[screen] for screen in chosen]
-                         + [0] * (levels.STAGE_LIST_ROOM - level.screens))
+                heavy_share = float(self.config.get("enemies", {}).get("heavy_share", 0.0))
+                if heavy_share > 0.0:
+                    heavy_sources = list(self.config.get("enemies", {}).get("heavy_sources")
+                                         or self.config.get("battle", {}).get("sources", sources))
+                    chosen = [
+                        int(self.np_random.choice(heavy_sources if self.np_random.random() < heavy_share else sources))
+                        for _ in range(level.screens)
+                    ]
+                else:
+                    chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+                rows = [[table[screen] for screen in chosen] for table in self.world_enemies]
+        for address, values in zip(levels.ENEMY_TABLES, rows):
+            levels._poke(self.emulator, address, values + [0] * (levels.STAGE_LIST_ROOM - level.screens))
         full = self.config["reward"]["full_health"]
         lowest = int(self.config.get("enemies", {}).get("lowest_health", full))
         if not getattr(self, "battle", False) and lowest < full:
