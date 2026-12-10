@@ -140,10 +140,17 @@ NEAR_AND_FAR = {"two": two_views, "wide": wide_views, "wide-full": wide_full_vie
 
 
 def map_spaces(view=None):
-    """Observation spaces for the structured "map" view (v1 legacy or v2 stage-agnostic)."""
+    """Observation spaces for the structured "map" view (v1 legacy, v2, or v3 stage-agnostic)."""
     from experiments.train_screen import block_map, enemy_list
     view = view or {}
-    if view.get("obs_version", 1) >= 2:
+    obs_version = view.get("obs_version", 1)
+    if obs_version >= 3:
+        return {
+            "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V3, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
+            "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS_V2,), np.float32),
+            "entities": gym.spaces.Box(-1.0, 1.0, (enemy_list.MOST, enemy_list.ENTITY_FEATURES_V3), np.float32),
+        }
+    if obs_version == 2:
         return {
             "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V2, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
             "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS_V2,), np.float32),
@@ -313,11 +320,25 @@ class ScreenEnv(gym.Env):
             prev = getattr(self, "enemies_before", None)
             arrs = enemy_list.arrows(ram) if playing else []
             in_any_room = in_room or bool(getattr(self, "room", False))
-            seen = {
-                "map": block_map.layers_v2(shown, now, prev, arrs),
-                "numbers": block_map.numbers_v2(obs_reading, ram, full, in_room=in_any_room),
-                "entities": enemy_list.entities_v2(now, prev),
-            }
+            if obs_version >= 3:
+                if playing:
+                    item = enemy_list.stage_item(ram)
+                    if item is not None:
+                        now = dict(now)
+                        now[enemy_list.ITEM_BASE] = (enemy_list.HEART, item[1], item[2])
+                tables = enemy_list.enemy_tables(self.emulator) if playing else (None, None)
+                stats = enemy_list.enemy_combat_stats(ram, now, tables) if playing else {}
+                seen = {
+                    "map": block_map.layers_v3(shown, now, prev, arrs, stats),
+                    "numbers": block_map.numbers_v2(obs_reading, ram, full, in_room=in_any_room),
+                    "entities": enemy_list.entities_v3(now, prev, stats),
+                }
+            else:
+                seen = {
+                    "map": block_map.layers_v2(shown, now, prev, arrs),
+                    "numbers": block_map.numbers_v2(obs_reading, ram, full, in_room=in_any_room),
+                    "entities": enemy_list.entities_v2(now, prev),
+                }
             self.enemies_before = now if playing else None
             return seen
         seen = {"map": shown, "numbers": block_map.numbers(obs_reading, obs_before, full)}

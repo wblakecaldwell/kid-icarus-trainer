@@ -157,18 +157,30 @@ class Progress(BaseCallback):
 
 
 def widening(start, envs):
-    """Is the saved copy without the enemy list while this run sends it, or sent a shorter one (log run 118)?"""
+    """Return True when the saved model has narrower observation inputs than `envs`
+    (either legacy v1 enemy-list widening or v2 -> v3 map/entity widening)."""
     saved = PPO.load(start, device="cpu")
-    if "enemies" not in envs.observation_space.spaces:
+    old_spaces = getattr(saved.observation_space, "spaces", None)
+    new_spaces = getattr(envs.observation_space, "spaces", None)
+    if old_spaces is None or new_spaces is None:
         return False
-    return ("enemies" not in saved.observation_space.spaces
-            or saved.observation_space["enemies"].shape != envs.observation_space["enemies"].shape)
+    if "enemies" in new_spaces and (
+        "enemies" not in old_spaces or old_spaces["enemies"].shape != new_spaces["enemies"].shape
+    ):
+        return True
+    if set(old_spaces.keys()) == set(new_spaces.keys()):
+        return any(old_spaces[k].shape != new_spaces[k].shape for k in new_spaces)
+    return False
 
 
 def widen(model, saved):
-    """Put a copy trained without the enemy list into a network with it (log run 99). Every weight of the same shape
-    is copied; a weight that grew only in its inputs (the join) keeps its old columns, and its new ones are 0, so
-    the network chooses as the copy did until training changes them. The enemy branch starts as made."""
+    """Losslessly transfer weights from a narrower observation model into a wider one.
+
+    Every tensor of identical shape is copied verbatim. Any input-widened Linear (dim=2, dim 1 grows)
+    or Conv2d (dim=4, input channels dim 1 grows, same kernel size) keeps its existing weights and
+    zero-initializes the newly added input columns/channels so the widened network reproduces the
+    source policy's exact action distribution and value predictions before new training begins.
+    """
     import torch
     from experiments.train_screen import enemy_list
     new, old = model.policy.state_dict(), saved.policy.state_dict()
@@ -183,6 +195,11 @@ def widen(model, saved):
         elif value.dim() == 2 and new[name].shape[0] == value.shape[0] and new[name].shape[1] > value.shape[1]:
             grown = torch.zeros_like(new[name])
             grown[:, :value.shape[1]] = value
+            new[name] = grown
+        elif (value.dim() == 4 and new[name].shape[0] == value.shape[0]
+              and new[name].shape[2:] == value.shape[2:] and new[name].shape[1] > value.shape[1]):
+            grown = torch.zeros_like(new[name])
+            grown[:, :value.shape[1], :, :] = value
             new[name] = grown
         else:
             raise ValueError(f"{name} changed shape from {tuple(value.shape)} to {tuple(new[name].shape)}")
@@ -251,7 +268,7 @@ def main():
         if widening(start, envs):
             model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)
             widen(model, PPO.load(start, device=config["device"]))
-            print("carrying on from", start, "widened for the enemy list", flush=True)
+            print("carrying on from", start, f"(losslessly widened to obs_version={config['view'].get('obs_version', 1)})", flush=True)
         else:
             saved = PPO.load(start, device=config["device"])
             if saved.n_steps != ppo_kwargs["n_steps"] or saved.batch_size != ppo_kwargs["batch_size"] or saved.gamma != ppo_kwargs["gamma"] or saved.ent_coef != ppo_kwargs["ent_coef"]:

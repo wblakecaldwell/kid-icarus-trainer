@@ -59,6 +59,7 @@ MOST_MOVE = 8       # pixels a step, for scaling his movement
 NUMBERS = 6
 NUMBERS_V2 = 10
 LAYERS_V2 = 10      # 5 terrain layers + enemy_presence, enemy_vx, enemy_vy, heart_presence, arrow_presence
+LAYERS_V3 = 12      # layers_v2 + enemy_damage, enemy_hp
 
 
 def kind_of(block, start_door="door"):
@@ -248,7 +249,7 @@ def layers_v2(base_layers, now_enemies, before_enemies, arrows):
         else:
             out[5, row, col] = 1.0
             if before_enemies and base in before_enemies and before_enemies[base][0] == kind:
-                vx = np.clip((across - before_enemies[base][1]) / 8.0, -1.0, 1.0)
+                vx = np.clip(enemy_list._gap(across, before_enemies[base][1]) / 8.0, -1.0, 1.0)
                 vy = np.clip((down - before_enemies[base][2]) / 8.0, -1.0, 1.0)
                 out[6, row, col] = vx
                 out[7, row, col] = vy
@@ -257,4 +258,26 @@ def layers_v2(base_layers, now_enemies, before_enemies, arrows):
         row = int(round(PIT_ROW + down / BLOCK))
         if 0 <= row < MAP_ROWS:
             out[9, row, col] = 1.0
+    return out
+
+
+def layers_v3(base_layers, now_enemies, before_enemies, arrows, combat_stats=None):
+    """Build 12-channel float32 map: layers_v2 (0..9) + hostile contact damage (10) and live HP (11)."""
+    out = np.zeros((LAYERS_V3, MAP_ROWS, COLUMNS), np.float32)
+    out[:LAYERS_V2] = layers_v2(base_layers, now_enemies, before_enemies, arrows)
+    if not combat_stats:
+        return out
+    from experiments.train_screen import enemy_list
+    for base, (kind, across, down) in now_enemies.items():
+        if kind == enemy_list.HEART or base not in combat_stats:
+            continue
+        col = int(round(PIT_COLUMN + across / BLOCK)) % COLUMNS
+        row = int(round(PIT_ROW + down / BLOCK))
+        if not (0 <= row < MAP_ROWS):
+            continue
+        dmg_norm, hp_norm = combat_stats[base]
+        if dmg_norm > out[10, row, col]:
+            out[10, row, col] = dmg_norm
+        if hp_norm > out[11, row, col]:
+            out[11, row, col] = hp_norm
     return out

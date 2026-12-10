@@ -103,7 +103,13 @@ class Pay:
         reward = 0.0
         if reading.stage == self.stage + 1:
             self.ended = DOOR
-            return reward + self.settings["door"]
+            door_pay = self.settings["door"]
+            hp_bonus = float(self.settings.get("door_hp_bonus", 0.0))
+            if hp_bonus > 0.0:
+                full = max(1, int(self.settings.get("full_health", 7)))
+                hp = min(max(int(before.health), 0), full)
+                door_pay += hp_bonus * (hp / full)
+            return reward + door_pay
         lost = before.health - reading.health
         if 0 < lost <= self.settings["full_health"]:
             self.health_lost += lost

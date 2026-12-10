@@ -355,5 +355,252 @@ class TestGymSafetyAndDecoyDoors(unittest.TestCase):
             env.close()
 
 
+class TestObsV3WrapFixPaySwarmAndMarathon(unittest.TestCase):
+    """Verify obs_version 3, lossless v2->v3 widening, wrap-velocity fix, door_hp_bonus, swarm focus, HP ranges, and marathon."""
+
+    def test_horizontal_screen_wrap_velocity_fix(self):
+        import numpy as np
+        from experiments.train_screen import block_map, enemy_list
+
+        # Enemy moves +4 px across the 256px horizontal wrap seam (+126 -> -126) and -2 px (-127 -> +127).
+        before = {0x760: (17, 126, 0), 0x768: (65, -127, 16)}
+        now = {0x760: (17, -126, 0), 0x768: (65, 127, 16)}
+        stats = {0x760: (0.25, 0.1), 0x768: (0.5, 1.0)}
+
+        e2 = enemy_list.entities_v2(now, before)
+        e3 = enemy_list.entities_v3(now, before, stats)
+        self.assertEqual(e2.shape, (12, 7))
+        self.assertEqual(e3.shape, (12, 9))
+        # Closest first: across=-126 (|126|) before across=+127 (|127|).
+        self.assertAlmostEqual(float(e2[0, 3]), 0.5, places=5)
+        self.assertAlmostEqual(float(e2[1, 3]), -0.25, places=5)
+        self.assertTrue(np.allclose(e3[:, :7], e2))
+        self.assertAlmostEqual(float(e3[0, 7]), 0.25, places=5)
+        self.assertAlmostEqual(float(e3[0, 8]), 0.1, places=5)
+
+        base = np.zeros((5, block_map.MAP_ROWS, block_map.COLUMNS), np.uint8)
+        m2 = block_map.layers_v2(base, now, before, [])
+        m3 = block_map.layers_v3(base, now, before, [], stats)
+        self.assertEqual(m2.shape, (10, 18, 16))
+        self.assertEqual(m3.shape, (12, 18, 16))
+        col0 = int(round(block_map.PIT_COLUMN + (-126) / block_map.BLOCK)) % block_map.COLUMNS
+        col1 = int(round(block_map.PIT_COLUMN + 127 / block_map.BLOCK)) % block_map.COLUMNS
+        self.assertAlmostEqual(float(m2[6, block_map.PIT_ROW, col0]), 0.5, places=5)
+        self.assertAlmostEqual(float(m2[6, block_map.PIT_ROW + 1, col1]), -0.25, places=5)
+        self.assertTrue(np.allclose(m3[:10], m2))
+        self.assertAlmostEqual(float(m3[10, block_map.PIT_ROW, col0]), 0.25, places=5)
+        self.assertAlmostEqual(float(m3[11, block_map.PIT_ROW, col0]), 0.1, places=5)
+        self.assertAlmostEqual(float(m3[10, block_map.PIT_ROW + 1, col1]), 0.5, places=5)
+        self.assertAlmostEqual(float(m3[11, block_map.PIT_ROW + 1, col1]), 1.0, places=5)
+
+    def test_obs_v3_parity_and_lossless_v2_to_v3_widening(self):
+        import numpy as np
+        import torch
+        from stable_baselines3 import PPO
+        from experiments.play_real import stage_env
+        from experiments.record_video import map_picture
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_gym.map_network import MapExtractorV2
+        from experiments.train_gym.train import widen, widening
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["kinds"] = {"flat": 1}
+        cfg["view"] = {"style": "map", "obs_version": 3, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["nose_room"] = dict(cfg["nose_room"], share=0.0)
+
+        genv = GymEnv(cfg)
+        try:
+            gobs, _ = genv.reset(seed=0, options={"nose_room": True})
+            self.assertEqual(gobs["map"].shape, (12, 18, 16))
+            self.assertEqual(gobs["numbers"].shape, (10,))
+            self.assertEqual(gobs["entities"].shape, (12, 9))
+            # Noses in nose room deal 2 dmg (0.5) and start with 10 HP (1.0).
+            active = gobs["entities"][gobs["entities"][:, 0] > 0.5]
+            self.assertGreaterEqual(len(active), 1)
+            self.assertAlmostEqual(float(active[0, 7]), 0.5, places=4)
+            self.assertAlmostEqual(float(active[0, 8]), 1.0, places=4)
+            # Video renderer handles obs_version=3 cleanly.
+            pic = map_picture(gobs)
+            self.assertEqual(pic.ndim, 3)
+
+            model_v3 = PPO("MultiInputPolicy", genv, device="cpu", policy_kwargs={"features_extractor_class": MapExtractorV2})
+            n_params = sum(p.numel() for p in model_v3.policy.parameters())
+            self.assertLess(n_params, 600_000)
+
+            src_v2 = REPO / "experiments" / "train_gym" / "runs" / "057-v2_swarm_steps" / "model.zip"
+            if src_v2.exists():
+                self.assertTrue(widening(src_v2, genv))
+                saved_v2 = PPO.load(src_v2, device="cpu")
+                widen(model_v3, saved_v2)
+
+                # Verify exact policy & value equivalence on the same observation (with non-zero dmg & HP in new v3 channels).
+                obs_v2 = {"map": gobs["map"][:10], "numbers": gobs["numbers"], "entities": gobs["entities"][:, :7]}
+                with torch.no_grad():
+                    t_v2, _ = saved_v2.policy.obs_to_tensor(obs_v2)
+                    t_v3, _ = model_v3.policy.obs_to_tensor(gobs)
+                    d_v2 = saved_v2.policy.get_distribution(t_v2).distribution.logits
+                    d_v3 = model_v3.policy.get_distribution(t_v3).distribution.logits
+                    val_v2 = saved_v2.policy.predict_values(t_v2)
+                    val_v3 = model_v3.policy.predict_values(t_v3)
+                self.assertLess(float((d_v2 - d_v3).abs().max()), 1e-5)
+                self.assertLess(float((val_v2 - val_v3).abs().max()), 1e-5)
+        finally:
+            genv.close()
+
+        for stage in (1, 2):
+            renv, _ = stage_env(dict(cfg, judge_stage=stage))
+            try:
+                robs, _ = renv.reset(seed=100)
+                self.assertEqual(robs["map"].shape, (12, 18, 16))
+                self.assertEqual(robs["entities"].shape, (12, 9))
+                act, _ = model_v3.predict(robs, deterministic=True)
+                robs2, _, _, _, _ = renv.step(act)
+                self.assertEqual(robs2["map"].shape, (12, 18, 16))
+            finally:
+                renv.close()
+
+    def test_pay_door_hp_bonus(self):
+        from experiments.fake_levels import gym_maker
+        from experiments.train_gym.pay import DOOR, Pay
+        from src import state as states
+
+        lvl = gym_maker.make_level("flat", 0)
+        start = states.GameState(health=7, x=34, y=170, height=0, status=states.PLAYING, stage=0)
+        cleared = states.GameState(health=7, x=215, y=162, height=240, status=states.PLAYING, stage=1)
+
+        # Default (door_hp_bonus omitted / 0.0) unchanged.
+        p0 = Pay(lvl, {"door": 5.0, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, start)
+        self.assertAlmostEqual(p0.after(cleared), 5.0)
+        self.assertEqual(p0.ended, DOOR)
+
+        # HP-scaled bonus: full HP (7/7) -> +3.5; low HP (2/7) -> +1.0.
+        p_full = Pay(lvl, {"door": 5.0, "door_hp_bonus": 3.5, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, start)
+        self.assertAlmostEqual(p_full.after(cleared), 8.5, places=5)
+
+        low_before = states.GameState(health=2, x=200, y=162, height=240, status=states.PLAYING, stage=0)
+        p_low = Pay(lvl, {"door": 5.0, "door_hp_bonus": 3.5, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, low_before)
+        self.assertAlmostEqual(p_low.after(cleared), 6.0, places=5)
+
+    def test_swarm_focus_pairs_and_short_vs_long_hp_ranges(self):
+        from experiments.fake_levels import level as levels
+        from experiments.train_gym.env import GymEnv
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1+composite-3"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 3, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"flat": 1, "endurance": 1}
+        cfg["starts"] = {"true_start_share": 1.0, "settle_frames": 20}
+        cfg["enemies"] = {
+            "share": 1.0,
+            "lowest_health": 2,
+            "short_climb_max_screens": 2,
+            "short_climb_health_range": [1, 4],
+            "swarm_share": 1.0,
+            "swarm_focus_share": 1.0,
+        }
+        env = GymEnv(cfg)
+        try:
+            short_hps, long_hps = set(), set()
+            valid_pairs = {(8, 2), (10, 2), (8, 13), (10, 13), (13, 2)}
+            for s in range(16):
+                env.reset(seed=s, options={"kind": "flat", "start": 0, "enemies": True})
+                short_hps.add(env.reading.health)
+                t0 = levels._peek(env.emulator, levels.ENEMY_TABLES[0], env.level.screens)
+                t2 = levels._peek(env.emulator, levels.ENEMY_TABLES[2], env.level.screens)
+                for a, b in zip(t0, t2):
+                    self.assertIn((a, b), valid_pairs)
+            for s in range(16):
+                env.reset(seed=100 + s, options={"kind": "endurance", "start": 0, "enemies": True})
+                long_hps.add(env.reading.health)
+            self.assertTrue(all(1 <= h <= 4 for h in short_hps), f"short climb HPs out of [1, 4]: {sorted(short_hps)}")
+            self.assertTrue(all(2 <= h <= 7 for h in long_hps), f"long climb HPs out of [2, 7]: {sorted(long_hps)}")
+            self.assertTrue(any(h >= 5 for h in long_hps), f"expected long climb HP >= 5, got {sorted(long_hps)}")
+        finally:
+            env.close()
+
+    def test_marathon_level_generation_and_install(self):
+        from experiments.fake_levels import gym_maker, level as levels
+        from src.emulator import Emulator
+
+        screens_seen = set()
+        emu = Emulator()
+        try:
+            levels.to_layout(emu)
+            layout = emu.save()
+            for seed in range(12):
+                lvl = gym_maker.make_level("marathon", seed)
+                self.assertIn(lvl.screens, (5, 6))
+                screens_seen.add(lvl.screens)
+                self.assertGreaterEqual(lvl.platforms[-1].row, (lvl.screens - 1) * levels.ROWS + 1)
+                self.assertGreaterEqual(len(lvl.floors), 16 if lvl.screens == 5 else 20)
+                emu.load(layout)
+                levels.install(emu, gym_maker.to_screens(lvl), keep_exit=False)
+            self.assertEqual(screens_seen, {5, 6})
+
+            p_screens = set()
+            for seed in range(10):
+                plvl = gym_maker.make_level("pillars", seed)
+                self.assertIn(plvl.screens, (3, 4))
+                p_screens.add(plvl.screens)
+                emu.load(layout)
+                levels.install(emu, gym_maker.to_screens(plvl), keep_exit=False)
+            self.assertEqual(p_screens, {3, 4})
+        finally:
+            emu.close()
+
+    def test_stage_pickup_vision_and_gym_chalice_heal_reward(self):
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_screen import block_map, enemy_list
+        from src import state as states
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 3, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"flat": 1}
+        cfg["starts"] = {"true_start_share": 1.0, "settle_frames": 20}
+        cfg["enemies"] = {"share": 1.0, "lowest_health": 3}
+        cfg["pickups"] = {"share": 0.0, "chalice_share": 1.0, "per_pickup": 2.0, "per_hp_healed": 0.8}
+        env = GymEnv(cfg)
+        try:
+            obs, _ = env.reset(seed=0, options={"kind": "flat", "start": 0, "enemies": True})
+            env.emulator._data.memory.assign(states.constant("address_health"), "|u1", 3)
+            env.reading = states.read(env.emulator)
+            env.pay.before = env.reading
+            ram0 = enemy_list.ram(env.emulator)
+            pit_y, pit_x = int(ram0[0x720]), int(ram0[0x723])
+            # Place a Health Chalice 16px right of Pit and verify obs_version=3 sees it on heart/pickup channel, NOT arrow channel.
+            env.emulator._data.memory.assign(0x750, "|u1", pit_y - 4)
+            env.emulator._data.memory.assign(0x751, "|u1", 129)
+            env.emulator._data.memory.assign(0x752, "|u1", 1)
+            env.emulator._data.memory.assign(0x753, "|u1", (pit_x + 16) % 256)
+            env._item_before = (129, pit_y - 4)
+            obs_with_item = env._observe()
+            self.assertEqual(enemy_list.arrows(enemy_list.ram(env.emulator)), [])
+            self.assertGreaterEqual(float(obs_with_item["map"][8].sum()), 1.0)
+            self.assertEqual(float(obs_with_item["map"][9].sum()), 0.0)
+            hearts = obs_with_item["entities"][obs_with_item["entities"][:, 5] > 0.5]
+            self.assertGreaterEqual(len(hearts), 1)
+            # Walk RIGHT (action 2) into the Chalice: should heal 3 -> 7 and pay per_pickup + 4 * per_hp_healed.
+            total_r = 0.0
+            for _ in range(10):
+                _, r, done, trunc, _ = env.step(2)
+                total_r += r
+                if env.pickups_collected >= 1 or done or trunc:
+                    break
+            self.assertEqual(env.pickups_collected, 1)
+            self.assertGreaterEqual(env.reading.health, 7)
+            self.assertGreater(env.reading.health, 3)
+            self.assertGreaterEqual(total_r, 2.0 + 4 * 0.8 - 1e-4)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()

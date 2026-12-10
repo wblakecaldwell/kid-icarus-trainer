@@ -123,6 +123,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -253,6 +272,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -306,6 +344,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -358,6 +415,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -409,6 +485,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -439,6 +534,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -456,6 +570,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: composite-3
   made: '2026-12-09'
   for: training
@@ -470,6 +603,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: composite-4
   made: '2026-12-09'
   for: training
@@ -482,6 +634,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: composite-5
   made: '2026-12-09'
   for: training
@@ -493,6 +664,25 @@ pools:
   - 055-v2_steps_balanced
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
 - name: composite-6
   made: '2026-12-09'
   for: training
@@ -503,3 +693,72 @@ pools:
   used_by:
   - 056-v2_combat_alcove
   - 057-v2_swarm_steps
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
+- name: composite-7
+  made: '2026-12-09'
+  for: training
+  seeds:
+    marathon:
+    - 0
+    - 160
+  used_by:
+  - 058-v3_marathon_swarm
+  - 059-v3_clean_widen
+  - 060-v3_polish_push
+  - 061-v3_endurance_combat
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push
+- name: composite-8
+  made: '2026-12-09'
+  for: training
+  seeds:
+    pillars:
+    - 0
+    - 180
+  used_by:
+  - 062-v3_pillars_overhang
+  - 063-v3_sharpshooter_endurance
+  - 064-v3_pickups_combat
+  - 065-v3_corridor_pillars
+  - 066-v3_pickups_corridors
+  - 064-v3_pickups_combat
+  - 065-v3_climb_pickups
+  - 066-v3_steps_pickups
+  - 067-v3_lowhp_decoy_combat
+  - 068-v3_thin_lowhp_push
+  - 069-v3_fast_lowhp_swarm
+  - 070-v3_breakout_overhang
+  - 071-v3_balanced_decoy_thin
+  - 072-v3_clean_decoy_s2push
+  - 073-v3_stable_s1s2_push

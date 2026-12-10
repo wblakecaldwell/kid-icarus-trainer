@@ -31,6 +31,7 @@ import gymnasium as gym
 import numpy as np
 
 from experiments.fake_levels import gym_maker, gym_prove, level as levels, nose_room
+from experiments.fake_levels.generate import standing_altitude
 from experiments.train_gym.pool import POOLS, pool_names
 from experiments.train_gym.pay import CLEARED, ENDS, Pay, platform_under
 from experiments.train_screen.env import (CLEAN_ACTIONS, FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS,
@@ -205,8 +206,13 @@ class GymEnv(ScreenEnv):
         self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads this level's blocks afresh
         self.decoy_doors = []
         self._decoy_hit = set()
+        self.pending_pickup = None
+        self.pickups_collected = 0
+        self._item_before = (0, 248)
         if self.map_view and not self.battle:
             self._place_decoy_doors(level, reached)
+        if not self.battle and self.enemies_on:
+            self._schedule_pickup(level, reached)
         limit = self.config["time_limit"]
         frames_left = max(limit["times_proof"] * (line["frames"] - frame), limit["least_seconds"] * FRAMES_A_SECOND)
         if self.battle:
@@ -219,8 +225,8 @@ class GymEnv(ScreenEnv):
         """What this attempt pays: the reward settings, or in a battle kills (no cap) and hits only (log run 116)."""
         settings = self.config["reward"]
         if self.battle:
-            settings = dict(settings, per_platform=0.0, door=0.0, per_kill=self.config["battle"]["per_kill"],
-                            kills_paid_per_floor=10 ** 6)
+            settings = dict(settings, per_platform=0.0, door=0.0, door_hp_bonus=0.0,
+                            per_kill=self.config["battle"]["per_kill"], kills_paid_per_floor=10 ** 6)
         return settings
 
     def _battle(self, options):
@@ -261,13 +267,31 @@ class GymEnv(ScreenEnv):
             if swarm_share > 0.0 and self.np_random.random() < swarm_share:
                 # Dual-slot swarm synthesis: pair an active Slot-A spawner (tables 0-1) with an active
                 # Slot-B spawner (tables 2-3) from world-1 enemy tables on every screen (~2x density).
+                # Biased by swarm_focus_share toward the high-attrition pairs:
+                #   Flier(8/10)+Snake(2), Reaper(13)+Flier(8/10), Reaper(13)+Snake(2).
                 t0, t1, t2, t3 = self.world_enemies
                 slot_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s]]
                 slot_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s]]
+                flier_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s] in (8, 10)]
+                reaper_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s] == 13]
+                snake_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s] == 2]
+                reaper_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s] == 13]
+                focus_pairs = [
+                    (a, b) for a, b in (
+                        (flier_a, snake_b),
+                        (flier_a, reaper_b),
+                        (reaper_a, snake_b),
+                    ) if a and b
+                ]
+                focus_share = float(self.config.get("enemies", {}).get("swarm_focus_share", 0.75))
                 rows = [[], [], [], []]
                 for _ in range(level.screens):
-                    a0, a1 = slot_a[int(self.np_random.integers(len(slot_a)))]
-                    b0, b1 = slot_b[int(self.np_random.integers(len(slot_b)))]
+                    if focus_pairs and self.np_random.random() < focus_share:
+                        pool_a, pool_b = focus_pairs[int(self.np_random.integers(len(focus_pairs)))]
+                    else:
+                        pool_a, pool_b = slot_a, slot_b
+                    a0, a1 = pool_a[int(self.np_random.integers(len(pool_a)))]
+                    b0, b1 = pool_b[int(self.np_random.integers(len(pool_b)))]
                     rows[0].append(a0)
                     rows[1].append(a1)
                     rows[2].append(b0)
@@ -287,11 +311,21 @@ class GymEnv(ScreenEnv):
         for address, values in zip(levels.ENEMY_TABLES, rows):
             levels._poke(self.emulator, address, values + [0] * (levels.STAGE_LIST_ROOM - level.screens))
         full = self.config["reward"]["full_health"]
-        lowest = int(self.config.get("enemies", {}).get("lowest_health", full))
-        if not getattr(self, "battle", False) and lowest < full:
-            lowest = max(1, min(lowest, full))
-            health = int(self.np_random.integers(lowest, full + 1))
-            self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+        en_cfg = self.config.get("enemies", {})
+        if not getattr(self, "battle", False):
+            short_range = en_cfg.get("short_climb_health_range") or []
+            short_max_screens = int(en_cfg.get("short_climb_max_screens", 2))
+            if len(short_range) == 2 and level.screens <= short_max_screens:
+                lo = max(1, min(int(short_range[0]), full))
+                hi = max(lo, min(int(short_range[1]), full))
+                health = int(self.np_random.integers(lo, hi + 1))
+                self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+            else:
+                lowest = int(en_cfg.get("lowest_health", full))
+                if lowest < full:
+                    lowest = max(1, min(lowest, full))
+                    health = int(self.np_random.integers(lowest, full + 1))
+                    self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
 
     def _place_decoy_doors(self, level, reached):
         """Optionally place 1..max_count non-exit decoy doors in the map view on mid-stage floors.
@@ -330,6 +364,50 @@ class GymEnv(ScreenEnv):
             self.blocks_stage = self.reading.stage
             self._room_blocks_cache = (None, None)
             self.decoy_doors = placed
+
+    def _item_slot(self):
+        """Return (item_there, item_y) from NES pickup slot 0x0751 / 0x0750."""
+        mem = self.emulator.memory()
+        return int(states._byte(mem, 0x751)), int(states._byte(mem, 0x750))
+
+    def _schedule_pickup(self, level, reached):
+        """Optionally schedule one procedural stage pickup (Health Chalice or Harp) on an upcoming floor.
+
+        When pickups.share <= 0 no random number is drawn, preserving exact RNG parity for older runs.
+        """
+        cfg = self.config.get("pickups", {})
+        share = float(cfg.get("share", 0.0))
+        if share <= 0.0 or self.np_random.random() >= share:
+            return
+        candidates = list(level.floors[reached + 1:max(reached + 2, len(level.floors) - 1)])
+        if not candidates:
+            return
+        floor = candidates[int(self.np_random.integers(len(candidates)))]
+        col = int(floor.column + self.np_random.integers(0, floor.floor.width)) % levels.COLUMNS
+        item_alt = standing_altitude(floor) + 6
+        item_x = (col * levels.BLOCK + levels.BLOCK // 2) % 256
+        chalice_share = float(cfg.get("chalice_share", 0.65))
+        item_kind = 1 if self.np_random.random() < chalice_share else 0
+        self.pending_pickup = (item_alt, item_x, item_kind)
+        self._maybe_spawn_pickup()
+
+    def _maybe_spawn_pickup(self):
+        """Poke the scheduled pickup into NES RAM slot 0x0750 once its altitude scrolls into view."""
+        if self.pending_pickup is None or self.reading.status != states.PLAYING:
+            return
+        item_alt, item_x, item_kind = self.pending_pickup
+        y = int(self.reading.height + 240 - item_alt)
+        if 16 <= y <= 212:
+            self.emulator._data.memory.assign(0x750, "|u1", y)
+            self.emulator._data.memory.assign(0x751, "|u1", 129)
+            self.emulator._data.memory.assign(0x752, "|u1", int(item_kind))
+            self.emulator._data.memory.assign(0x753, "|u1", int(item_x))
+            self.emulator._data.memory.assign(0x754, "|u1", 248)
+            self.emulator._data.memory.assign(0x755, "|u1", 0)
+            self.emulator._data.memory.assign(0x756, "|u1", 0)
+            self.emulator._data.memory.assign(0x757, "|u1", 0)
+            self.pending_pickup = None
+            self._item_before = (129, y)
 
     def _heart_count(self):
         """The hearts Pit holds, as the screen shows them (0x14A: 30 read with ♥030 on the screen, log run 118)."""
@@ -440,6 +518,9 @@ class GymEnv(ScreenEnv):
         picture = self._picture()
         self.pictures.extend([picture] * self.pictures.maxlen)
         self.away_from = None
+        self.pending_pickup = None
+        self.pickups_collected = 0
+        self._item_before = (0, 248)
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
         self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the real stage's blocks
@@ -522,12 +603,15 @@ class GymEnv(ScreenEnv):
         self.away_from = None
         self.decoy_doors = []
         self._decoy_hit = set()
+        self.pending_pickup = None
+        self.pickups_collected = 0
+        self._item_before = (0, 248)
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
         self.blocks, self.blocks_stage = nose_room.blocks(self.emulator, self.room_layout, False), self.reading.stage
         self.last_seen = self.enemies_before = None
-        self.pay = Pay(lobby, dict(self.config["reward"], per_platform=0.0, door=0.0, per_kill=room["per_kill"],
-                                   kills_paid_per_floor=10 ** 6), self.reading)
+        self.pay = Pay(lobby, dict(self.config["reward"], per_platform=0.0, door=0.0, door_hp_bonus=0.0,
+                                   per_kill=room["per_kill"], kills_paid_per_floor=10 ** 6), self.reading)
         self.step_limit = room["seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
         self.steps = 0
         return self._observe(), {}
@@ -603,6 +687,19 @@ class GymEnv(ScreenEnv):
         self.steps += 1
         reward = self.pay.after(reading)
         reward += self._hearts_paid()
+        if not getattr(self, "battle", False) and not getattr(self, "real", False):
+            item_there, item_y = self._item_slot()
+            prev_there, prev_y = getattr(self, "_item_before", (0, 248))
+            if prev_there == 129 and item_there == 128 and prev_y < 225 and reading.status == states.PLAYING:
+                self.pickups_collected = getattr(self, "pickups_collected", 0) + 1
+                pick_cfg = self.config.get("pickups", {})
+                reward += float(pick_cfg.get("per_pickup", 0.0))
+                full = self.config["reward"]["full_health"]
+                healed = min(reading.health, full) - before.health
+                if healed > 0:
+                    reward += float(pick_cfg.get("per_hp_healed", 0.0)) * healed
+            self._item_before = (item_there, item_y)
+            self._maybe_spawn_pickup()
         if getattr(self, "decoy_doors", None):
             penalty = float(self.config.get("decoy_doors", {}).get("penalty", 0.0))
             if penalty > 0.0 and reading.status == states.PLAYING:

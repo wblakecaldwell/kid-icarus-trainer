@@ -76,9 +76,10 @@ def map_picture(observation):
             box[1:, 1:] = colour
     top, left = block_map.PIT_ROW * MAP_BOX, block_map.PIT_COLUMN * MAP_BOX
     out[top + 6:top + MAP_BOX - 5, left + 7:left + MAP_BOX - 6] = 255
-    if "entities" in observation:  # obs_version 2: stage-agnostic entity set (present, across, down, vx, vy, is_heart, is_hostile)
+    if "entities" in observation:  # obs_version 2/3: stage-agnostic entity set (first 7 cols: present, across, down, vx, vy, is_heart, is_hostile)
         from experiments.train_screen import enemy_list
-        for present, across, down, _vx, _vy, is_heart, _is_hostile in np.asarray(observation["entities"]):
+        for row_ent in np.asarray(observation["entities"]):
+            present, across, down, _vx, _vy, is_heart, _is_hostile = row_ent[:7]
             if present < 0.5:
                 continue
             x = int(left + MAP_BOX / 2 + across * 128 / 16 * MAP_BOX) % (columns * MAP_BOX)

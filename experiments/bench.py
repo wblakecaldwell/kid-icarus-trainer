@@ -225,6 +225,7 @@ def _eval_gym_kind(args):
         battle={"share": 0.0},
         enemies={"share": 0.0, "lowest_health": saved["reward"]["full_health"], "heavy_share": 0.0},
         decoy_doors={"share": 0.0},
+        pickups={"share": 0.0},
     )
     env = GymEnv(config)
     model = PPO.load(model_path, device="cpu")

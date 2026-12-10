@@ -33,6 +33,12 @@ KINDS = (16, 17, 18, 65, 66, 67, 104, 105, 112)
 # which previously mapped to "other". Earlier models without this setting receive version 1.
 KINDS_BY_VERSION = {1: KINDS, 2: KINDS + (106, 107)}
 HEART = 107
+ITEM_BASE = 0x750
+ITEM_THERE = 0x751
+ITEM_KIND = 0x752
+ITEM_X = 0x753
+ITEM_IS_THERE = 129
+ITEM_LEAVES_SCREEN_AT = 225
 MOST = 12          # max enemies encoded (stage 1 peaks around 8; fortresses add eggplants)
 EACH = 5 + len(KINDS) + 1
 NUMBERS = MOST * EACH
@@ -85,15 +91,83 @@ def numbers(now, before, version=1):
 
 
 ENTITY_FEATURES_V2 = 7
+ENTITY_FEATURES_V3 = 9
+DAMAGE_TABLE_PTR = 0x7F58  # 2-byte little-endian pointer to active world's 16-byte enemy contact damage table
+HP_TABLE_OFFSET = 0x20     # initial enemy HP table sits 0x20 bytes before the contact damage table in cartridge RAM
+DAMAGE_NORM_MAX = 4.0      # normalize contact damage by 4 (1 dmg -> 0.25, 2 dmg -> 0.50, 4+ -> 1.0)
+HP_NORM_MAX = 10.0         # normalize live enemy HP by 10 (1 HP -> 0.1, 2 HP -> 0.2, 10 HP -> 1.0)
+
+
+def enemy_tables(emulator):
+    """Read the active world's 16-entry (damage_table, hp_table) indexed by (kind >> 3) from cartridge RAM."""
+    memory = emulator.memory()
+    top_block = memory.get(0x7C00)
+    if top_block is None:
+        return None, None
+    ptr = int(top_block[DAMAGE_TABLE_PTR - 0x7C00]) | (int(top_block[DAMAGE_TABLE_PTR - 0x7C00 + 1]) << 8)
+    hp_ptr = ptr - HP_TABLE_OFFSET
+    if not (0x6000 <= hp_ptr and ptr + 16 <= 0x8000):
+        return None, None
+
+    def read_16(addr):
+        page = addr & ~0x3FF
+        off = addr & 0x3FF
+        block = memory.get(page)
+        if block is None:
+            return None
+        if off + 16 <= len(block):
+            return block[off:off + 16]
+        nxt = memory.get(page + 0x400)
+        if nxt is None:
+            return None
+        return bytes(block[off:]) + bytes(nxt[:off + 16 - len(block)])
+
+    return read_16(ptr), read_16(hp_ptr)
+
+
+def enemy_combat_stats(ram_bytes, now, tables):
+    """Return {base: (dmg_norm, hp_norm)} in [0, 1] for each active entry in `now`.
+
+    Reads stage-agnostic per-family contact damage from the active world's RAM table (0x7F58)
+    and live remaining enemy HP from object slot byte 7 (0x0707,X), falling back to the
+    family's initial HP when byte 7 is unused (e.g., 1-HP enemies or dual-sprite objects).
+    """
+    dmg_table, hp_table = tables if tables is not None else (None, None)
+    stats = {}
+    for base, (kind, _across, _down) in now.items():
+        if kind == HEART:
+            stats[base] = (0.0, 0.0)
+            continue
+        fam = (int(kind) >> 3) & 0x0F
+        raw_dmg = int(dmg_table[fam]) if dmg_table is not None else 1
+        max_hp = int(hp_table[fam]) if hp_table is not None else 1
+        if max_hp <= 1:
+            live_hp = max_hp
+        else:
+            raw_hp = int(ram_bytes[base + 7])
+            live_hp = raw_hp if 1 <= raw_hp <= max_hp else max_hp
+        dmg_norm = float(np.clip(raw_dmg / DAMAGE_NORM_MAX, 0.0, 1.0))
+        hp_norm = float(np.clip(live_hp / HP_NORM_MAX, 0.0, 1.0))
+        stats[base] = (dmg_norm, hp_norm)
+    return stats
+
+
+def stage_item(memory):
+    """Return (item_kind, across_gap, down_gap) for an active stage pickup at 0x0750 (Harp=0, Health Chalice=1), or None."""
+    y = int(memory[ITEM_BASE])
+    if int(memory[ITEM_THERE]) != ITEM_IS_THERE or y in EMPTY or y >= ITEM_LEAVES_SCREEN_AT:
+        return None
+    pit_y, pit_x = int(memory[0x720]), int(memory[0x723])
+    return int(memory[ITEM_KIND]), _gap(memory[ITEM_X], pit_x), y - (pit_y - 4)
 
 
 def arrows(memory):
-    """Return list of (across_gap, down_gap) for active Pit arrows/projectiles (kind >= 128)."""
+    """Return list of (across_gap, down_gap) for active Pit arrows/projectiles (kind >= 128, excluding stage item slot 0x0750)."""
     pit_y, pit_x = memory[0x720], memory[0x723]
     found = []
     for base in TABLE:
         kind = memory[base + 1]
-        if base in NOT_ENEMIES or memory[base] in EMPTY or kind < 128:
+        if base in NOT_ENEMIES or base == ITEM_BASE or memory[base] in EMPTY or kind < 128:
             continue
         found.append((_gap(memory[base + 3], pit_x), int(memory[base]) - (int(pit_y) - 4)))
     return found
@@ -111,12 +185,36 @@ def entities_v2(now, before):
         out[place, 1] = np.clip(across / 128.0, -1.0, 1.0)
         out[place, 2] = np.clip(down / 120.0, -1.0, 1.0)
         if before and base in before and before[base][0] == kind:
-            out[place, 3] = np.clip((across - before[base][1]) / 8.0, -1.0, 1.0)
+            out[place, 3] = np.clip(_gap(across, before[base][1]) / 8.0, -1.0, 1.0)
             out[place, 4] = np.clip((down - before[base][2]) / 8.0, -1.0, 1.0)
         if kind == HEART:
             out[place, 5] = 1.0
         else:
             out[place, 6] = 1.0
+    return out
+
+
+def entities_v3(now, before, combat_stats=None):
+    """Stage-agnostic permutation-invariant entity array of shape (MOST, 9) in [-1, 1].
+
+    Columns 0..6 match entities_v2 exactly; columns 7..8 append normalized contact damage
+    and live remaining enemy HP in [0, 1] (0.0 for hearts and empty slots).
+    """
+    out = np.zeros((MOST, ENTITY_FEATURES_V3), np.float32)
+    nearest = sorted(now.items(), key=lambda item: max(abs(item[1][1]), abs(item[1][2])))[:MOST]
+    for place, (base, (kind, across, down)) in enumerate(nearest):
+        out[place, 0] = 1.0
+        out[place, 1] = np.clip(across / 128.0, -1.0, 1.0)
+        out[place, 2] = np.clip(down / 120.0, -1.0, 1.0)
+        if before and base in before and before[base][0] == kind:
+            out[place, 3] = np.clip(_gap(across, before[base][1]) / 8.0, -1.0, 1.0)
+            out[place, 4] = np.clip((down - before[base][2]) / 8.0, -1.0, 1.0)
+        if kind == HEART:
+            out[place, 5] = 1.0
+        else:
+            out[place, 6] = 1.0
+            if combat_stats and base in combat_stats:
+                out[place, 7], out[place, 8] = combat_stats[base]
     return out
 
 
@@ -149,4 +247,6 @@ def with_boxes(screen, memory):
         box(pit_x, pit_y, (255, 255, 255))
     for base in enemies(memory):
         box(int(memory[base + 3]), int(memory[base]), (40, 220, 40) if memory[base + 1] == HEART else (255, 40, 40))
+    if stage_item(memory) is not None:
+        box(int(memory[ITEM_X]), int(memory[ITEM_BASE]), (255, 215, 40))
     return out
