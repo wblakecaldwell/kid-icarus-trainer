@@ -45,6 +45,20 @@ Every script must pass text normalization and pronunciation checks before voice 
 - Stop pre-flight validation when an untagged heteronym appears. Require an explicit tag such as `live[adj]` or `bow[weapon]`.
 - Resolve tagged heteronyms and *Kid Icarus* terms through `tools/video/lexicon.yaml` into native Misaki IPA syntax (for example, `[live](/lˈIv/)`).
 
+### 3.1 Narrator Persona and Audience Tone
+
+Write every script for a curious general audience that enjoys games and engineering.
+
+- Adopt the persona of a calm engineer and coach who roots for Pit.
+- Use a warm, conversational, and understated tone throughout the episode.
+- Avoid hype words, clickbait phrasing, and loud gamer slang (never use "insane", "crazy", "mind-blowing", or "smash subscribe").
+- Use brief, dry understatement for failures and close calls (for example, "tough break" or "he almost made that look easy").
+- Keep explanations plain and visual. Replace machine-learning jargon with concrete terms (say "fake procedural levels" instead of "PPO rollouts").
+- State real numbers and limits honestly. Show failures alongside wins so every clear feels earned.
+- Stay silent during key audio payoffs, fast montages, and victory fanfares. Let the game audio carry the moment.
+- Refer to the player consistently as "Pit" and "he". Refer to the hardware as "a MacBook Pro".
+- Open each episode with one clear hook and rule. Close each episode with one concrete goal for the next episode.
+
 ## 4. Voice Synthesis and Automated Verification Gate
 
 The voice engine generates candidate takes locally and filters them through an automated four-layer gate.

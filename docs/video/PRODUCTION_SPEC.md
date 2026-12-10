@@ -200,6 +200,7 @@ See `docs/video/NARRATION_SPEC.md` for full ASD-STE100 DSP and verification-gate
 - **Audio Mastering:** Process every cue through `tools/video/mastering.py` (`48 kHz` PCM, `-58 dBFS` breath-preserving trim `90/135/50 ms`, split-band dynamic de-esser `5.5–9.5 kHz`, Spotify `pedalboard` `80 Hz` HPF / `+1.5 dB @ 155 Hz` / `-2.0 dB @ 3.45 kHz` / `2:1` comp / `-1.5 dBTP` limiter, `-56 dBFS` room tone, `-10 to -12 dB` word-aligned game ducking, and two-pass `-14.0 LUFS` / `-1.5 dBTP` `loudnorm`).
 
 ### 7.2 Script Copywriting & Delivery Preferences
+- **Narrator persona & audience tone:** Follow `docs/video/NARRATION_SPEC.md` Section 3.1 (calm engineer/coach rooting for Pit, warm and understated, zero hype/clickbait, dry understatement on failures, plain visual language, silent during key audio payoffs/montages).
 - **Hardware wording:** Always say **"on a MacBook Pro"** (never `"on this Mac"` or `"Apple Silicon"`).
 - **Subject naming:** Refer to the RL agent consistently as **"Pit"** / **"he"** throughout narration.
 - **Sentence breaks inside one cue:** Whenever two sentences in the same cue need a clear terminal pitch drop and fresh sentence onset (for example, `"Watch this jump off the left edge.\nHe already gets..."`), place an explicit `\n` in `tagged_text`. The synthesis engine generates each line independently and inserts a clean **`240 ms`** inter-sentence pause.
