@@ -29,6 +29,7 @@ This specification uses these approved technical names:
 - **Anchor word:** A marked word inside a cue that aligns to a specific gameplay frame.
 - **Freeze hold:** A pause on one grounded gameplay frame that gives narration enough time to finish before live action resumes.
 - **Audition sheet:** The local HTML page (`audition.html`) that plays all rendered cues for review before video rendering.
+- **Reference clip:** A clean `24 kHz` mono `am_fenrir` WAV sample and exact transcript (`ref_text`) used to clone the series narrator in Qwen3-TTS.
 - **Audio stem:** A time-aligned WAV output track (`voice.wav`, `game.wav`, or `master.wav`).
 
 ## 3. Text Preparation and Pronunciation Control
@@ -43,7 +44,9 @@ Every script must pass text normalization and pronunciation checks before voice 
 - Place punctuation before reactive interjections (`and... oof,`) and timing clauses (`bar of health, right as he pushes`) to control prosody.
 - Run `spacy` part-of-speech tagging on every cue to detect untagged heteronyms (`live`, `bow`, `record`, `read`, `close`, `lead`).
 - Stop pre-flight validation when an untagged heteronym appears. Require an explicit tag such as `live[adj]` or `bow[weapon]`.
-- Resolve tagged heteronyms and *Kid Icarus* terms through `tools/video/lexicon.yaml` into native Misaki IPA syntax (for example, `[live](/lˈIv/)`).
+- Resolve tagged heteronyms and *Kid Icarus* terms through `tools/video/lexicon.yaml`.
+  - For Qwen3-TTS (primary engine), send clean normalized plain English in `spoken_text` and enforce heteronym pronunciation with the automated IPA phoneme check.
+  - For legacy Kokoro-82M synthesis, resolve tagged terms into native Misaki IPA syntax (for example, `[live](/lˈIv/)`).
 
 ### 3.1 Narrator Persona and Audience Tone
 
@@ -66,10 +69,15 @@ The voice engine generates candidate takes locally and filters them through an a
 ### 4.1 Synthesis and Caching
 
 - Generate raw uncompressed float PCM audio (`24 kHz` or `48 kHz`). Do not use lossy MP3 intermediates or speed stretching.
-- Use local `mlx-community/Kokoro-82M-bf16` with voice `am_fenrir` (`lang_code="a"`) as the locked series voice.
-- Cache each verified cue by the SHA-256 hash of `spoken_text`, the voice identifier, and the DSP version.
-- Evaluate candidate takes across speed values (`0.96`, `1.00`, `1.04`) and select the highest-scoring clean take.
-- Split cues that contain `\n` into separate synthesis passes, trim inner silence, and join them with a `240 ms` pause.
+- Use local `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` via `mlx-audio` (`HF_HUB_OFFLINE=1`) as the primary series voice engine.
+- Clone the locked series narrator identity (`am_fenrir`) zero-shot from a clean `24 kHz` mono Kokoro `am_fenrir` reference clip and exact `ref_text`.
+- Voice every cue in an episode with the same engine (`qwen_am_fenrir`). Never mix Kokoro and Qwen3 cues in one episode.
+- Avoid overlapping text between `ref_text` and the target cue. Switch to a secondary clean `am_fenrir` reference clip when text overlaps.
+- Use `temperature = 0.75` as the default Qwen3 sampling setting. Sweep `[0.60, 0.75, 0.85]` for hero exclamations or emphatic lines, and retry up to 6 takes if a take fails verification.
+- Do not use post-hoc PSOLA pitch shifting to fix flat prosody. Regenerate the line in Qwen3-TTS instead.
+- Retain local `mlx-community/Kokoro-82M-bf16` (`am_fenrir`, `lang_code="a"`) only as the legacy Episode 1 engine and canonical `am_fenrir` reference-clip generator.
+- Cache each verified cue by the SHA-256 hash of `spoken_text`, the voice/model identifier, reference clip, and DSP version.
+- Split cues that contain `\n` into separate synthesis passes (or keep closely linked short clauses together when cadence improves), trim inner silence, and join them with a clean `240 ms` pause (or longer deliberate beat when marked).
 
 ### 4.2 Four-Layer Verification Gate
 
@@ -121,12 +129,12 @@ To produce a narrated episode, do these steps in order:
 1. Scout deterministic seeds and record exact gameplay event timestamps.
 2. Write `script.yaml` with `display_text`, tagged `spoken_text`, and event anchor targets for each cue.
 3. Run pre-flight heteronym and lexicon validation on `script.yaml`. Fix all flagged words.
-4. Run `tools/video/synthesize_and_verify.py kokoro_v2` to generate cached `48 kHz` cue WAVs and word timestamps.
-5. Listen to every new cue with multimodal audio review. Refine wording or punctuation until every cue sounds natural.
-6. Run `tools/video/timeline_sync.py kokoro_v2` to compute anchor offsets, opening-frame holds, `timeline.json`, and `captions.srt`.
-7. Run `tools/video/finalize_speaker.py cards kokoro_v2` to build clean YouTube HUD backgrounds and the end-screen summary card per `docs/video/PRODUCTION_SPEC.md`.
-8. Render `1080p60` segments (`seg1`, `seg2`, `seg3`) via `tools/video/render_episode.py` in separate subprocesses.
-9. Run `tools/video/finalize_speaker.py mux kokoro_v2` to mix audio stems, normalize to `-14.0 LUFS`, and mux the final MP4 with soft captions.
+4. Generate and 4-layer verify all `48 kHz` cue WAVs and `cues_verified.json` with `Qwen3-TTS-12Hz-1.7B-Base-8bit` cloning `am_fenrir` (run ID `qwen_am_fenrir`).
+5. Listen to every new cue with multimodal audio review. Regenerate or refine wording and punctuation until every cue sounds natural.
+6. Run `tools/video/timeline_sync.py qwen_am_fenrir` (or `render_ep2.py timeline`) to compute anchor offsets, opening-frame holds, `timeline.json`, and `captions.srt`.
+7. Run `tools/video/finalize_speaker.py cards qwen_am_fenrir` to build clean YouTube HUD backgrounds and the end-screen summary card per `docs/video/PRODUCTION_SPEC.md`.
+8. Render `1080p60` segments (`seg1`, `seg2`, `seg3`) via `tools/video/render_episode.py qwen_am_fenrir` in separate subprocesses.
+9. Run `tools/video/finalize_speaker.py mux qwen_am_fenrir` to mix audio stems, normalize to `-14.0 LUFS`, and mux the final MP4 with soft captions.
 10. Inspect rendered frames and verify `-14.0 LUFS` and `<= -1.3 dBTP` with `ffmpeg` and `ffprobe`.
 
 ## 8. Hard Constraints

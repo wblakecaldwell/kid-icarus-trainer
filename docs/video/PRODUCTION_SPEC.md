@@ -192,11 +192,15 @@ All gameplay layouts share a single vertical panel offset `PANEL_DY = 80` so the
 See `docs/video/NARRATION_SPEC.md` for full ASD-STE100 DSP and verification-gate engineering specifications. The locked creative decisions for the series are:
 
 ### 7.1 Locked Series Voice & Anti-Artifact Rules
-- **Engine:** Local Apple Silicon MLX `mlx-community/Kokoro-82M-bf16` (100% local, zero API cost, ~0.6s/cue).
-- **Voice ID:** `am_fenrir` (`lang_code="a"`, warm natural US English male).
+- **Primary Engine:** Local Apple Silicon MLX `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` via `mlx-audio` (`HF_HUB_OFFLINE=1` once cached; 100% local, zero API cost).
+- **Voice Identity (`qwen_am_fenrir`):** Zero-shot clone of Kokoro's **`am_fenrir`** (warm, natural US English male) anchored to a clean `24 kHz` mono `am_fenrir` reference WAV + exact `ref_text`. This preserves Episode 1's narrator timbre across the entire series while replacing Kokoro's flat terminal intonation with expressive, context-aware prosody (especially proper names and exclamations like *"Congratulations, Pit!"* and *"Good luck, Pit!"*).
+- **Whole-Episode Engine Consistency:** Voice **every** cue in an episode (or Short) through `qwen_am_fenrir` so there are zero timbre seams between cues. Never mix Kokoro and Qwen3 cues inside the same video.
+- **Reference-Clip Isolation:** Always use a reference clip whose `ref_text` does not overlap the target cue (keep a second clean `am_fenrir` reference clip on hand for any cue that would overlap the primary reference).
+- **Sampling & Take Selection:** Default to `temperature=0.75`. For hero lines or exclamations, audition `[0.60, 0.75, 0.85]` in `audition.html` and lock in the best natural take; retry up to 6 takes automatically if the 4-layer verification gate flags a stutter, pause, or transcription drift.
+- **No PSOLA Pitch-Bend Rescue:** Never apply post-hoc PSOLA pitch shifting (`tools/video/prosody_edit.py`) to fix flat or vocal-fry takes; regenerate the line natively in Qwen3-TTS instead.
 - **Zero AI-Giveaway Artifacts:** Never use lossy MP3 intermediates, never clip breaths with aggressive silence removal, never time-stretch speech (`atempo`) to fit gameplay, never leave raw harsh sibilance (`5.5–9.5 kHz`), and never drop to dead digital silence between cues.
-- **Speed Sweep:** Evaluate `[0.96, 1.00, 1.04]` per cue through the 4-layer automated verification gate, keeping the highest-scoring clean pass.
-- **Heteronym Control:** Always use native Misaki IPA overrides inside Kokoro `spoken_text` (for example, `[live](/lˈIv/)` for `"live enemy radar"`) and verify acoustically with `Wav2Vec2-Phoneme` (`facebook/wav2vec2-xlsr-53-espeak-cv-ft`).
+- **Heteronym Control:** Qwen3-TTS takes clean normalized plain English (`spoken_text`, with numbers/acronyms spelled out such as `N E S` and `ninety-five percent` — do **not** pass Misaki `[word](/ipa/)` brackets to Qwen3). Enforce every heteronym acoustically via the `Wav2Vec2-Phoneme` (`facebook/wav2vec2-xlsr-53-espeak-cv-ft`) IPA gate, regenerating any take that misses the target phoneme.
+- **Legacy Engine (Reference Anchor Only):** `mlx-community/Kokoro-82M-bf16` (`am_fenrir`, `lang_code="a"`) remains supported only for legacy Episode 1 reproduction and generating clean `am_fenrir` reference clips. Re-voicing Episode 1 writes a drop-in `runs/qwen_am_fenrir/cues_verified.json` that feeds directly into `timeline_sync.py`, `render_episode.py`, and `finalize_speaker.py`.
 - **Audio Mastering:** Process every cue through `tools/video/mastering.py` (`48 kHz` PCM, `-58 dBFS` breath-preserving trim `90/135/50 ms`, split-band dynamic de-esser `5.5–9.5 kHz`, Spotify `pedalboard` `80 Hz` HPF / `+1.5 dB @ 155 Hz` / `-2.0 dB @ 3.45 kHz` / `2:1` comp / `-1.5 dBTP` limiter, `-56 dBFS` room tone, `-10 to -12 dB` word-aligned game ducking, and two-pass `-14.0 LUFS` / `-1.5 dBTP` `loudnorm`).
 
 ### 7.2 Script Copywriting & Delivery Preferences
@@ -232,7 +236,8 @@ All production code lives in `tools/video/` inside the repository; all rendered 
 | `tools/video/lexicon.yaml` | Heteronym & *Kid Icarus* pronunciation dictionary + IPA targets |
 | `tools/video/text_prep.py` | `spacy` POS heteronym blocker, `num2words`, lexicon normalizer (preserves `\n`) |
 | `tools/video/mastering.py` | Breath-safe trim, split-band de-esser, `pedalboard` chain, `-56 dBFS` room tone |
-| `tools/video/synthesize_and_verify.py` | Local `Kokoro-82M-bf16` (`am_fenrir`) synthesis, SHA-256 cache, 4-layer gate, `audition.html` |
+| `tools/video/synthesize_and_verify.py` | 4-layer verification gate (`VerificationGate`), SHA-256 cache, `audition.html`, and legacy `Kokoro-82M-bf16` (`am_fenrir`) reference synthesis |
+| `tools/video/render_ep2.py` | Episode 2 multi-grid clear sync, 24-death wall, 864-run mosaic, isolated NES SFX synthesis, and `-14 LUFS` mux (defaults to `qwen_am_fenrir`) |
 | `tools/video/timeline_sync.py` | Word-aligned anchor solver, opening-frame hold solver, `timeline.json`, `captions.srt` |
 | `tools/video/finalize_speaker.py` | Clean `1920x1080` Pillow HUD/outro renderer + audio stem mix + `-14 LUFS` MP4 mux |
 | `tools/video/render_episode.py` | Deterministic `1.0x` NES replay renderer (`seg1`, `seg2`, `seg3` in isolated subprocesses) |
@@ -240,28 +245,27 @@ All production code lives in `tools/video/` inside the repository; all rendered 
 
 ### Build Command Sequence (Run from `repo/`)
 
+> **Voice run ID:** New episodes and Episode 1 re-voices use `qwen_am_fenrir` (synthesized with `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` cloning `am_fenrir`, verified via `VerificationGate`, and written to `runs/qwen_am_fenrir/cues_verified.json`). Pass `kokoro_v2` only when reproducing legacy Episode 1 Kokoro audio.
+
 ```bash
-# 1. Synthesize & 4-layer verify cues (SHA-256 cached; only changed cues re-run)
-HF_HUB_OFFLINE=1 ~/.local/bin/uv run --python 3.12 \
-  --with mlx-audio --with mlx-whisper --with soundfile --with scipy --with numpy \
-  --with pyyaml --with pedalboard --with spacy --with num2words --with transformers \
-  --with torch --with "misaki[en]" --with espeakng-loader --with phonemizer-fork \
-  --with jiwer --with pip \
-  python3 tools/video/synthesize_and_verify.py kokoro_v2
+# 1. Synthesize & 4-layer verify cues into runs/qwen_am_fenrir/cues_verified.json
+#    (Qwen3-TTS-12Hz-1.7B-Base-8bit zero-shot cloning am_fenrir via mlx-audio,
+#     verified with tools/video/synthesize_and_verify.py VerificationGate;
+#     or legacy Kokoro reference generation via: synthesize_and_verify.py kokoro_v2)
 
 # 2. Compute anchor-locked timeline & captions.srt, and render clean HUD/outro cards
-python3 tools/video/timeline_sync.py kokoro_v2
+python3 tools/video/timeline_sync.py qwen_am_fenrir
 ~/.local/bin/uv run --python 3.12 --with pillow --with numpy --with pedalboard --with soundfile --with scipy \
-  python3 tools/video/finalize_speaker.py cards kokoro_v2
+  python3 tools/video/finalize_speaker.py cards qwen_am_fenrir
 
 # 3. Render deterministic 1080p60 segments (separate processes due to single emulator limit)
-venv/bin/python tools/video/render_episode.py kokoro_v2 seg1
-venv/bin/python tools/video/render_episode.py kokoro_v2 seg2
-venv/bin/python tools/video/render_episode.py kokoro_v2 seg3
+venv/bin/python tools/video/render_episode.py qwen_am_fenrir seg1
+venv/bin/python tools/video/render_episode.py qwen_am_fenrir seg2
+venv/bin/python tools/video/render_episode.py qwen_am_fenrir seg3
 
 # 4. Mix stems, 2-pass -14.0 LUFS loudnorm, and mux final MP4 with soft mov_text captions
 ~/.local/bin/uv run --python 3.12 --with pillow --with numpy --with pedalboard --with soundfile --with scipy \
-  python3 tools/video/finalize_speaker.py mux kokoro_v2
+  python3 tools/video/finalize_speaker.py mux qwen_am_fenrir
 ```
 
 ---
@@ -317,7 +321,7 @@ Every main episode may ship a companion vertical **YouTube Short** (`35` to `55`
 
 ### 10.3 Container, Encoding & Loudness Rules
 - **Resolution & Frame Rate:** `1080 x 1920` (`9:16`, `yuv420p`), native NES `60.0998 fps` (`937978/15607`), `H.264` (`libx264`, `-preset fast`, `-crf 17`), `-movflags +faststart`.
-- **Audio & True-Peak Headroom:** Same `Kokoro-82M-bf16` (`am_fenrir`) voice, 4-layer gate, multimodal listen-back, `-56 dBFS` room tone, and `-11.5 dB` word-aligned ducking as long-form episodes. Run two-pass `loudnorm` with `target_i=-14.0` and `target_tp=-2.4` before `AAC-LC 192 kbps` encoding so the final MP4 stays strictly `<= -1.3 dBTP` after AAC inter-sample overshoot.
+- **Audio & True-Peak Headroom:** Same `Qwen3-TTS-12Hz-1.7B-Base-8bit` (`qwen_am_fenrir` clone of `am_fenrir`) voice, 4-layer gate, multimodal listen-back, `-56 dBFS` room tone, and `-11.5 dB` word-aligned ducking as long-form episodes. Run two-pass `loudnorm` with `target_i=-14.0` and `target_tp=-2.4` before `AAC-LC 192 kbps` encoding so the final MP4 stays strictly `<= -1.3 dBTP` after AAC inter-sample overshoot.
 - **Full Tail Muxing:** Map `0:v:0`, `1:a:0`, and `2:s:0` (`mov_text`) **without** `-shortest` so a slightly earlier final caption does not clip the `0.55–0.85 s` audio/video fade-out tail.
 
 ### 10.4 Exact `1080x1920` Geometry & YouTube Shorts UI Safe Zones
@@ -346,29 +350,21 @@ Every main episode may ship a companion vertical **YouTube Short** (`35` to `55`
 Store each episode's Short archive alongside the episode in `docs/video/episodes/epNN-<slug>/` (`short_script.yaml`, `short_captions.srt`, `short-metadata.md`) and write rendered MP4/audio artifacts outside git under `../videos/short-NN-<slug>/`.
 
 ```bash
-# 1. Synthesize & 4-layer verify Short cues (same Kokoro am_fenrir voice)
-HF_HUB_OFFLINE=1 \
-  KID_ICARUS_SCRIPT="docs/video/episodes/ep01-pure-gym/short_script.yaml" \
-  KID_ICARUS_VIDEO_WORK_DIR="../videos/short-01-pure-gym/work" \
-  ~/.local/bin/uv run --python 3.12 \
-    --with mlx-audio --with mlx-whisper --with soundfile --with scipy --with numpy \
-    --with pyyaml --with pedalboard --with spacy --with num2words --with transformers \
-    --with torch --with "misaki[en]" --with espeakng-loader --with phonemizer-fork \
-    --with jiwer --with pip \
-    python3 tools/video/synthesize_and_verify.py kokoro_v2
+# 1. Synthesize & 4-layer verify Short cues into runs/qwen_am_fenrir/cues_verified.json
+#    (Qwen3-TTS-12Hz-1.7B-Base-8bit cloning am_fenrir, verified via VerificationGate)
 
 # 2. Compute anchor-locked Short timeline, captions.srt, and pre-rendered HUD + kinetic caption strips
-~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py timeline kokoro_v2
-~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py cards kokoro_v2
+~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py timeline qwen_am_fenrir
+~/.local/bin/uv run --python 3.12 --with pillow --with numpy python3 tools/video/render_short.py cards qwen_am_fenrir
 
 # 3. Render deterministic 1080x1920 segments (isolated processes for FCEUmm)
-venv/bin/python tools/video/render_short.py seg1 kokoro_v2
-venv/bin/python tools/video/render_short.py seg2 kokoro_v2
-venv/bin/python tools/video/render_short.py seg3 kokoro_v2
+venv/bin/python tools/video/render_short.py seg1 qwen_am_fenrir
+venv/bin/python tools/video/render_short.py seg2 qwen_am_fenrir
+venv/bin/python tools/video/render_short.py seg3 qwen_am_fenrir
 
 # 4. Mix stems, two-pass -14.0 LUFS / -2.4 dBTP loudnorm, and mux final Short MP4
 ~/.local/bin/uv run --python 3.12 --with pillow --with numpy --with pedalboard --with soundfile --with scipy \
-  python3 tools/video/render_short.py mux kokoro_v2
+  python3 tools/video/render_short.py mux qwen_am_fenrir
 ```
 - After uploading in YouTube Studio, link the full episode under **Details -> Related video** so the clickable link pill appears directly beneath the bottom-left CTA pointer.
 
