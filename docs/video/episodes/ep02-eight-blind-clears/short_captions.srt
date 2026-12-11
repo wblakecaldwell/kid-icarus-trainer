@@ -1,0 +1,19 @@
+1
+00:00:00,250 --> 00:00:04,907
+This AI is trying to beat NES Kid Icarus — without ever being allowed to practice on it.
+
+2
+00:00:05,407 --> 00:00:13,645
+Pit trains locally on a MacBook Pro inside fake procedural levels. Drop him blind into Stage 1, and 95 percent of the time... it goes like this.
+
+3
+00:00:13,995 --> 00:00:15,984
+864 brutal attempts.
+
+4
+00:00:16,927 --> 00:00:22,164
+Wait for it... because the other 5 percent? Watch all eight of these blind runs beat Stage 1 together.
+
+5
+00:00:30,221 --> 00:00:37,600
+No scripts, no memorization, zero real stages in training. Tap below to watch the full video, and see how Pit pulls it off.

@@ -1,0 +1,39 @@
+episode_id: "ep2-eight-blind-clears-short"
+checkpoints: ["067@45", "068@75", "069@75", "070@75", "071@60", "072@45"]
+linked_video_url: "https://www.youtube.com/watch?v=zCD6lDqpIhg"
+
+cues:
+  - id: "01_hook"
+    segment: "cold_open"
+    mode: "warn"
+    display_text: "This AI is trying to beat NES Kid Icarus — without ever being allowed to practice on it."
+    tagged_text: "This AI is trying to beat NES Kid Icarus, without ever being allowed to practice on it."
+    spoken_text: "This AI is trying to beat N E S Kid Icarus, without ever being allowed to practice on it."
+
+  - id: "02_brutal"
+    segment: "death_wall"
+    mode: "warn"
+    display_text: "Pit trains locally on a MacBook Pro inside fake procedural levels. Drop him blind into Stage 1, and 95 percent of the time... it goes like this."
+    tagged_text: "Pit trains locally on a MacBook Pro inside fake procedural levels.\nDrop him blind into Stage 1, and 95 percent of the time... it goes like this."
+    spoken_text: "Pit trains locally on a MacBook Pro inside fake procedural levels.\nDrop him blind into Stage one, and ninety-five percent of the time... it goes like this."
+
+  - id: "03_wall"
+    segment: "wall_864"
+    mode: "warn"
+    display_text: "864 brutal attempts."
+    tagged_text: "864 brutal attempts."
+    spoken_text: "Eight hundred sixty-four brutal attempts."
+
+  - id: "04_payoff"
+    segment: "eight_clears"
+    mode: "stage1"
+    display_text: "Wait for it... because the other 5 percent? Watch all eight of these blind runs beat Stage 1 together."
+    tagged_text: "Wait for it... because the other 5 percent?\nWatch all eight of these blind runs beat Stage 1 together."
+    spoken_text: "Wait for it... because the other five percent?\nWatch all eight of these blind runs beat Stage one together."
+
+  - id: "05_cta"
+    segment: "cta_close"
+    mode: "gym_climb"
+    display_text: "No scripts, no memorization, zero real stages in training. Tap below to watch the full video, and see how Pit pulls it off."
+    tagged_text: "No scripts, no memorization, zero real stages in training.\nTap below to watch the full video, and see how Pit pulls it off."
+    spoken_text: "No scripts, no memorization, zero real stages in training.\nTap below to watch the full video, and see how Pit pulls it off."

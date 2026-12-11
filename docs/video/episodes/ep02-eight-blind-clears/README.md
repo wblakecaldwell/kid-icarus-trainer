@@ -64,4 +64,7 @@ Episode 2 draws its `906`-run blind Stage 1 footage pool (`seeds 100–250` acro
 | `script.yaml` | Complete 7-cue narration script (`display_text`, `tagged_text`, and checkpoint list) used for voice generation and `tools/video/render_ep2.py`. |
 | `captions.srt` | Word-aligned SubRip closed-caption track (`15` captions, embedded in the MP4 and ready for YouTube Subtitles). |
 | `youtube-metadata.md` | Episode title, copy-paste plain-text YouTube description with rebuilt chapter timestamps, verified stats, and pinned comment. |
+| `short_script.yaml` | 5-cue vertical YouTube Short (`1080x1920`) narration script used with Qwen3-TTS (`qwen_am_fenrir`) and `tools/video/render_ep2_short.py`. |
+| `short_captions.srt` | Word-aligned SubRip closed-caption track for the Episode 2 companion YouTube Short. |
+| `short-metadata.md` | Companion YouTube Short title, plain-text description linking to Episode 2, Related Video notes, and pinned comment. |
 | `screenshots/` | Clean `1920x1080` PNG stills extracted directly from the final Episode 2 master (hero Specknose swarm popup, 8-clear climb grid, synchronized `FINISHED!` exit, 864-run wall, and closing card). |
