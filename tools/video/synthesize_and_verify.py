@@ -111,6 +111,13 @@ HOMOPHONE_EQUIV = {
 }
 
 
+def _spell_numbers(s: str) -> str:
+    """Spell out digit groups and percent signs left after the fixed replacements, so '95%' and '95 percent' compare equal."""
+    from num2words import num2words
+    s = re.sub(r"(\d)\s*%", r"\1 percent", s)
+    return re.sub(r"\d[\d,]*", lambda m: num2words(int(m.group(0).replace(",", ""))), s)
+
+
 def _norm_letters(s: str) -> str:
     txt = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
     return " ".join(HOMOPHONE_EQUIV.get(w, w) for w in txt.split())
@@ -180,8 +187,8 @@ class VerificationGate:
                 ipa_notes.append(f"verified /{must}/ for {chk['tag']}")
 
         transcript, words = self.align_whisper(wav_path)
-        ref_clean = _norm_letters(cue["display_text"].replace("18x16", "eighteen by sixteen").replace("2.4", "two point four").replace("2,000", "two thousand").replace("2,100", "twenty one hundred").replace("1,500", "fifteen hundred").replace("45", "forty five").replace("Stage 1", "stage one").replace("Stage 2", "stage two").replace("Episode 2", "episode two"))
-        hyp_clean = _norm_letters(transcript.replace("18x16", "eighteen by sixteen").replace("18 by 16", "eighteen by sixteen").replace("2.4", "two point four").replace("2,000", "two thousand").replace("2000", "two thousand").replace("2,100", "twenty one hundred").replace("2100", "twenty one hundred").replace("1,500", "fifteen hundred").replace("1500", "fifteen hundred").replace("45", "forty five").replace("stage 1", "stage one").replace("stage 2", "stage two").replace("episode 2", "episode two"))
+        ref_clean = _norm_letters(_spell_numbers(cue["display_text"].replace("18x16", "eighteen by sixteen").replace("2.4", "two point four").replace("2,000", "two thousand").replace("2,100", "twenty one hundred").replace("1,500", "fifteen hundred").replace("45", "forty five").replace("Stage 1", "stage one").replace("Stage 2", "stage two").replace("Episode 2", "episode two")))
+        hyp_clean = _norm_letters(_spell_numbers(transcript.replace("18x16", "eighteen by sixteen").replace("18 by 16", "eighteen by sixteen").replace("2.4", "two point four").replace("2,000", "two thousand").replace("2000", "two thousand").replace("2,100", "twenty one hundred").replace("2100", "twenty one hundred").replace("1,500", "fifteen hundred").replace("1500", "fifteen hundred").replace("45", "forty five").replace("stage 1", "stage one").replace("stage 2", "stage two").replace("episode 2", "episode two")))
         cer = round(float(jiwer.cer(ref_clean, hyp_clean)), 3) if ref_clean and hyp_clean else 1.0
         wer = round(float(jiwer.wer(ref_clean, hyp_clean)), 3) if ref_clean and hyp_clean else 1.0
         # Allow minor fantasy-noun homophones (Specknoses/Pit) while blocking dropped clauses, stutters, or babble
@@ -200,7 +207,7 @@ class VerificationGate:
                         bad_words.append(f"expected '{rw}' got '{joined_hyp}'")
 
         fluency_ok, fluency_issues = detect_stutters_and_midclause_pauses(mono_48k, words, cue["display_text"])
-        whisper_ok = bool((cer <= 0.12) and (word_diff <= 3) and (len(bad_words) == 0) and (dur >= 3.0) and (dur <= 14.5))
+        whisper_ok = bool((cer <= 0.12) and (word_diff <= 3) and (len(bad_words) == 0) and (dur >= 1.0) and (dur <= 14.5))
 
         passed = bool(boundary_ok and ipa_ok and whisper_ok and fluency_ok)
         quality_rank = round(100.0 - cer * 100.0 - len(bad_words) * 15.0 - len(fluency_issues) * 20.0 - max(0.0, dur - 10.5) * 3.0, 2)

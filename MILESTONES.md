@@ -6,6 +6,7 @@ Running log of major project milestones, technical changes, blind benchmark resu
 
 | Milestone | Date | Pure-Gym Checkpoint | Gym (`test-1` no-en / en) | Blind Stage 1 (med / max) | Blind Stage 2 (med / max) | Clears (S1 / S2) | YouTube |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| **M04** | 2026-12-10 | `071@60`, `069@75`, `072@45` *(+ `057` champ)* | **291/308** / **289/308** *(94.5% / 93.8%)* | **2,102 px** / **2,694 px** *(p90 2,682)* | **1,376 px** / **2,234 px** *(p90 2,004)* | **8/100** / 0 | [Episode 2](https://www.youtube.com/watch?v=zCD6lDqpIhg) |
 | **M03** | 2026-12-08 | `052-v2_push/model` *(+ `049`/`050`/`051`)* | 273/308 / 268/308 *(277 in `051`)* | **1,768 px** / 2,565 px *(2,678 clr)* | 1,262 px / 2,146 px *(1,281 in `050`)* | **1*** / 0 | [Episode 1](https://www.youtube.com/watch?v=Jcop0l_52lc) |
 | **M02** | 2026-12-08 | `048-v2_final/model` | **275/308** / 263/308 | 1,636 px / 2,518 px | 928 px / 1,828 px | 0 / 0 | Pending |
 | **M01** | 2026-12-07 | `043-v2_bc_init/model` *(BC only)* | 37/308 / 36/308 | 26 px / 30 px | 25 px / 35 px | 0 / 0 | Pending |
@@ -14,6 +15,21 @@ Running log of major project milestones, technical changes, blind benchmark resu
 *\*Blind zero-shot D-007 noisy Stage 1 clears achieved in `049-v2_safe` (2,678 px) and `051-v2_combat_upper` (2,658 px) with 0% real stages in training.*
 
 ---
+
+## M04 — `obs_version: 3`, Procedural Pickups & 8/100 Blind Stage 1 Clears (2026-12-10)
+
+- **Checkpoints:** `057-v2_swarm_steps/model` (overall balanced champion) alongside `obs_version: 3` leaders `071-v3_balanced_decoy_thin@60` (`8/100` S1 clears), `069-v3_fast_lowhp_swarm@75` (`2,102 px` S1 median, `100%` side-room survival), and `072-v3_clean_decoy_s2push@45` (`2,004 px` S2 p90, `1,376 px` S2 median) — all trained with **0% real stages** locally on Apple Silicon.
+- **Git commit:** `ca3d0a5`
+- **YouTube:** [Episode 2 — Eight Blind Clears](https://www.youtube.com/watch?v=zCD6lDqpIhg) ([episode archive](docs/video/episodes/ep02-eight-blind-clears/README.md))
+- **Key changes:**
+  - Added versioned `obs_version: 3`: live enemy HP, stage-agnostic contact damage, horizontal screen-wrap velocity fix, and friendly pickup vision on RAM `0x0750` (Health Chalices & Harps no longer misclassified as Pit arrows).
+  - Added procedural Health Chalice (`+7 HP`) and Harp pickups (`pickups.share`) plus 5–6 screen marathon (`composite-7`) and pillars/overhang breakout (`composite-8`) Pure-Gym pools.
+  - Solved Stage 1 Enemy Lair deaths via stronger procedural decoy-door penalties (`0/27` in `069@75`, `0/48` across all `070` checkpoints) and capped per-floor kill farming (`kills_paid_per_floor=2`).
+- **Benchmark results (`seed=100`):**
+  - `071@60`: **8/100 combined blind Stage 1 clears** (`4/50 = 8.0%` blind + `4/50 = 8.0%` noisy-start), `0/50` stalls, `0/25` side-room deaths (`071@75` hit `5/50 = 10.0%` noisy clears).
+  - `069@75`: **7/100 combined clears** (`4/50` blind + `3/50` noisy), record **2,102 px blind / 2,052 px noisy median**, **2,682 px p90**, `0/27` side-room deaths, `90%` Nose rooms.
+  - `072@45`: Record **2,004 px blind Stage 2 p90** (`1,376 px` median, `1/50` start stall) with `4/100` Stage 1 clears (`95.9%` side-room survival).
+  - Across the `906`-run Episode 2 blind footage pool (`6` checkpoints x `151` seeds `100–250`): **42 blind Stage 1 clears (4.6%)** and `864` failed blind runs (`647` HP deaths, `189` falls, `28` stalls).
 
 ## M03 — First Pure-Gym Blind Stage 1 Clears, Side-Room Exit Fix & 3-Screen Upper Pool (2026-12-08)
 

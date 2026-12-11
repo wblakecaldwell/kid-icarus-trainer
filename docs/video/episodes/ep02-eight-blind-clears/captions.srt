@@ -1,0 +1,59 @@
+1
+00:00:01,000 --> 00:00:04,690
+This AI is learning to play NES Kid Icarus with one ground rule.
+
+2
+00:00:04,800 --> 00:00:06,870
+It is never allowed to train on the real game.
+
+3
+00:00:07,310 --> 00:00:13,670
+Pit trains locally on a MacBook Pro inside fake procedural levels, so every run here is completely blind.
+
+4
+00:00:14,068 --> 00:00:16,958
+Last time, he came up just short at the top of the tower.
+
+5
+00:00:17,188 --> 00:00:20,498
+This time, let's step back and celebrate eight blind clears.
+
+6
+00:00:44,548 --> 00:00:45,758
+Congratulations, Pit!
+
+7
+00:00:46,498 --> 00:00:46,868
+He almost...
+
+8
+00:00:46,918 --> 00:00:48,228
+made that look easy.
+
+9
+00:00:48,418 --> 00:00:50,948
+Of course, getting here took a lot of brutal attempts.
+
+10
+00:00:51,278 --> 00:00:53,848
+Here is what the other 95 percent looks like.
+
+11
+00:01:28,957 --> 00:01:33,627
+Every single one of those deaths, and every one of those clears, came from genuine reactive skill.
+
+12
+00:01:33,777 --> 00:01:37,387
+No scripts, no memorization, and zero real stages in training.
+
+13
+00:01:37,975 --> 00:01:40,125
+Stage 1 is finally starting to fall.
+
+14
+00:01:40,355 --> 00:01:45,005
+Next up, pushing deeper into blind Stage 2, and turning these highlights into routine.
+
+15
+00:01:45,811 --> 00:01:46,711
+Good luck, Pit!

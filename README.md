@@ -8,13 +8,12 @@ Training a local PyTorch reinforcement learning policy to play NES *Kid Icarus* 
 
 ## Current Status
 
-- **Latest milestone:** [M01 — Architecture v2, Side-Room Parity & BC Warm-Start](MILESTONES.md#m01--architecture-v2-side-room-parity--bc-warm-start-2026-12-07) (2026-12-07)
-- **Current Pure-Gym best (blind zero-shot, `seed=100`):**
-  - **Stage 1:** `034@30` — median **1,115 px** / max **2,433 px** (noisy median `900 px`, `0/50` clears in 50-run suite; `7` clears/hr historically)
-  - **Stage 2:** `041@210` — median **858 px** / max **1,062 px** (noisy median `685–763 px`, `0/50` clears)
-  - **Held-out Gym (`test-1`):** `041@210` — **261/308** without enemies, **234/308** with enemies, **32/50** random-HP nose rooms
-- **Active focus:** Running `044-v2_ppo` — first Pure-Gym PPO run on the new 525K-param `MapExtractorV2` + `obs_version: 2`, warm-started from `043-v2_bc_init`.
-- **Latest YouTube video:** [Episode 1 — Pure Gym Blind Exam](https://www.youtube.com/watch?v=Jcop0l_52lc) ([episode notes & screenshots](docs/video/episodes/ep01-pure-gym/README.md); see [docs/video/](docs/video/README.md) and [MILESTONES.md](MILESTONES.md) for all releases).
+- **Latest milestone:** [M04 — `obs_version: 3`, Procedural Pickups & 8/100 Blind Stage 1 Clears](MILESTONES.md#m04--obs_version-3-procedural-pickups--8100-blind-stage-1-clears-2026-12-10) (2026-12-10)
+- **Current Pure-Gym leaders (blind zero-shot, `seed=100`, 0% real stages):**
+  - **Overall Balanced Champion (`057-v2_swarm_steps`):** Stage 1 `2,004 px` med (`4/100` clears), Stage 2 `1,339 px` med, Held-out Gym **90.9% / 93.2%**, Nose **84%**
+  - **Stage 1 Clears & Distance (`obs_v3`):** `071@60` **8/100 combined blind Stage 1 clears** (`4/50` blind + `4/50` noisy); `069@75` record **2,102 px** blind / **2,052 px** noisy median (**2,682 px** p90, **100%** side-room survival)
+  - **Stage 2 p90 Leader (`obs_v3`):** `072@45` **1,376 px** blind median / record **2,004 px** p90 (`1/50` start stall, `4/100` S1 clears)
+- **Latest YouTube video:** [Episode 2 — Eight Blind Clears](https://www.youtube.com/watch?v=zCD6lDqpIhg) ([episode notes & screenshots](docs/video/episodes/ep02-eight-blind-clears/README.md)) • Previous: [Episode 1 — Pure Gym Blind Exam](https://www.youtube.com/watch?v=Jcop0l_52lc) ([all releases](docs/video/README.md) • [MILESTONES.md](MILESTONES.md)).
 
 ## Core Principle: Pure Gym + Blind Evaluation
 

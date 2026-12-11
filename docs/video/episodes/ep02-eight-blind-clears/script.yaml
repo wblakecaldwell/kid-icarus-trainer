@@ -1,0 +1,41 @@
+episode_id: "ep2-eight-blind-clears"
+checkpoints: ["068@75", "072@45", "071@60", "067@45", "069@75"]
+
+# Placement is solved in tools/video/render_ep2.py (timeline step) from measured voice durations:
+#   act1 cues run back to back from 1.0 s with 0.45 s gaps; the 4x2 zoom-out starts as cue 03 ends.
+#   cue 04 sits on the black pivot card; cues 05a/05b sit on the dimmed closing mosaic.
+cues:
+  - id: "01_hook"
+    segment: "act1_open"
+    display_text: "This AI is learning to play NES Kid Icarus with one ground rule. It is never allowed to train on the real game."
+    tagged_text: "This AI is learning to play NES Kid Icarus with one ground rule.\nIt is never allowed to train on the real game."
+
+  - id: "02_blind"
+    segment: "act1_open"
+    display_text: "Pit trains locally on a MacBook Pro inside fake procedural levels, so every run here is completely blind."
+    tagged_text: "Pit trains locally on a MacBook Pro inside fake procedural levels, so every run here is completely blind."
+
+  - id: "03_callback"
+    segment: "act1_open"
+    display_text: "Last time, he came up just short at the top of the tower. This time, let's step back and celebrate eight blind clears."
+    tagged_text: "Last time, he came up just short at the top of the tower.\nThis time, let's step back and celebrate eight blind clears."
+
+  - id: "04_pivot"
+    segment: "pivot"
+    display_text: "Congratulations, Pit! He almost... made that look easy. Of course, getting here took a lot of brutal attempts. Here is what the other 95 percent looks like."
+    tagged_text: "Congratulations, Pit!\nHe almost... made that look easy.\nOf course, getting here took a lot of brutal attempts.\nHere is what the other 95 percent looks like."
+
+  - id: "05a_close"
+    segment: "act3_close"
+    display_text: "Every single one of those deaths, and every one of those clears, came from genuine reactive skill. No scripts, no memorization, and zero real stages in training."
+    tagged_text: "Every single one of those deaths, and every one of those clears, came from genuine reactive skill.\nNo scripts, no memorization, and zero real stages in training."
+
+  - id: "05b_next"
+    segment: "act3_close"
+    display_text: "Stage 1 is finally starting to fall. Next up, pushing deeper into blind Stage 2, and turning these highlights into routine."
+    tagged_text: "Stage 1 is finally starting to fall.\nNext up, pushing deeper into blind Stage 2, and turning these highlights into routine."
+
+  - id: "06_luck"
+    segment: "act3_close"
+    display_text: "Good luck, Pit!"
+    tagged_text: "Good luck, Pit!"
