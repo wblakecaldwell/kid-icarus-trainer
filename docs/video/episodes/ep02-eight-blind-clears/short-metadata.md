@@ -2,6 +2,11 @@
 
 ## Title: 864 Fails Later, My AI Beat Kid Icarus Blind (0% Practice)
 
+## Thumbnail Frame
+
+- Primary (`0:12.9`): [screenshots/06_short_death_swarm.png](screenshots/06_short_death_swarm.png) (last death before zoom-out — Pit swarmed by four Specknoses with `"it goes like this."`)
+- Alternate (`0:15.8`): [screenshots/07_short_wall_864.png](screenshots/07_short_wall_864.png) (`864 FAILED BLIND RUNS` vertical neon mosaic)
+
 ## Description
 
 ```text

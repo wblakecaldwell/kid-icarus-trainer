@@ -54,6 +54,12 @@ Episode 2 draws its `906`-run blind Stage 1 footage pool (`seeds 100–250` acro
 | --- | --- |
 | ![864 Failed Blind Runs Wall](screenshots/04_wall_864_failed.png) | ![Episode 2 Closing Card](screenshots/05_closing_card.png) |
 
+### Companion YouTube Short (`1080x1920`)
+
+| Short Thumbnail — Last Death Swarm (`0:12.9`) | Vertical 864 Failed Runs Wall (`0:15.8`) | Closing CTA & Related Video Pointer (`0:35.5`) |
+| --- | --- | --- |
+| ![Short Thumbnail — Last Death Swarm](screenshots/06_short_death_swarm.png) | ![Vertical 864 Failed Runs Wall](screenshots/07_short_wall_864.png) | ![Short Closing CTA](screenshots/08_short_cta.png) |
+
 ---
 
 ## Files in This Directory
@@ -67,4 +73,4 @@ Episode 2 draws its `906`-run blind Stage 1 footage pool (`seeds 100–250` acro
 | `short_script.yaml` | 5-cue vertical YouTube Short (`1080x1920`) narration script used with Qwen3-TTS (`qwen_am_fenrir`) and `tools/video/render_ep2_short.py`. |
 | `short_captions.srt` | Word-aligned SubRip closed-caption track for the Episode 2 companion YouTube Short. |
 | `short-metadata.md` | Companion YouTube Short title, plain-text description linking to Episode 2, Related Video notes, and pinned comment. |
-| `screenshots/` | Clean `1920x1080` PNG stills extracted directly from the final Episode 2 master (hero Specknose swarm popup, 8-clear climb grid, synchronized `FINISHED!` exit, 864-run wall, and closing card). |
+| `screenshots/` | Clean `1920x1080` Episode 2 stills (`01`–`05`) and `1080x1920` Short stills (`06`–`08`, including the `0:12.9` Short thumbnail frame). |
