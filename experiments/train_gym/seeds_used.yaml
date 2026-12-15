@@ -142,6 +142,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -291,6 +296,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -363,6 +373,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -434,6 +449,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -504,6 +524,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -553,6 +578,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -589,6 +619,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-3
   made: '2026-12-09'
   for: training
@@ -622,6 +657,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-4
   made: '2026-12-09'
   for: training
@@ -653,6 +693,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-5
   made: '2026-12-09'
   for: training
@@ -683,6 +728,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-6
   made: '2026-12-09'
   for: training
@@ -712,6 +762,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-7
   made: '2026-12-09'
   for: training
@@ -739,6 +794,11 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
 - name: composite-8
   made: '2026-12-09'
   for: training
@@ -762,3 +822,18 @@ pools:
   - 071-v3_balanced_decoy_thin
   - 072-v3_clean_decoy_s2push
   - 073-v3_stable_s1s2_push
+  - 073-v4_memory_tight
+  - 074-v4_memory_hpbonus
+  - 075-v4_cool_unify
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced
+- name: composite-9
+  made: '2026-12-14'
+  for: training
+  seeds:
+    breakout:
+    - 0
+    - 120
+  used_by:
+  - 076-v4_breakout_unify
+  - 077-v4_ent_balanced

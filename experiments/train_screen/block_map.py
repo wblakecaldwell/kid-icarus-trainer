@@ -58,8 +58,10 @@ FEET = 6            # his altitude reads this many pixels above the top of the b
 MOST_MOVE = 8       # pixels a step, for scaling his movement
 NUMBERS = 6
 NUMBERS_V2 = 10
+NUMBERS_V4 = 18     # numbers_v2 (0..9) + 8 short-term temporal memory scalars (progress, stall pressure, hit decay, action EMAs)
 LAYERS_V2 = 10      # 5 terrain layers + enemy_presence, enemy_vx, enemy_vy, heart_presence, arrow_presence
 LAYERS_V3 = 12      # layers_v2 + enemy_damage, enemy_hp
+LAYERS_V4 = 13      # layers_v3 + recent_dwell fading short-term occupancy trail
 
 
 def kind_of(block, start_door="door"):
@@ -280,4 +282,31 @@ def layers_v3(base_layers, now_enemies, before_enemies, arrows, combat_stats=Non
             out[10, row, col] = dmg_norm
         if hp_norm > out[11, row, col]:
             out[11, row, col] = hp_norm
+    return out
+
+
+def layers_v4(base_layers, now_enemies, before_enemies, arrows, combat_stats=None, recent_dwell=None, reading=None):
+    """Build 13-channel float32 map: layers_v3 (0..11) + fading short-term dwell trail (12)."""
+    out = np.zeros((LAYERS_V4, MAP_ROWS, COLUMNS), np.float32)
+    out[:LAYERS_V3] = layers_v3(base_layers, now_enemies, before_enemies, arrows, combat_stats)
+    if not recent_dwell or reading is None:
+        return out
+    up, across = feet(reading)
+    pit_row, pit_col = up // BLOCK, (across // BLOCK) % COLUMNS
+    off_screen = out[4]
+    for (cell_row, cell_col), val in recent_dwell.items():
+        r = pit_row + ROWS_ABOVE - cell_row
+        if 0 <= r < MAP_ROWS:
+            c = (cell_col - pit_col + PIT_COLUMN) % COLUMNS
+            if off_screen[r, c] < 0.5 and val > out[12, r, c]:
+                out[12, r, c] = min(float(val), 1.0)
+    return out
+
+
+def numbers_v4(reading, ram, health_full, in_room=False, memory_scalars=None):
+    """18-float v4 body + short-term temporal memory state: numbers_v2 (0..9) + 8 memory scalars (10..17)."""
+    out = np.zeros(NUMBERS_V4, np.float32)
+    out[:NUMBERS_V2] = numbers_v2(reading, ram, health_full, in_room=in_room)
+    if memory_scalars is not None:
+        out[NUMBERS_V2:] = np.clip(np.asarray(memory_scalars, dtype=np.float32), -1.0, 1.0)
     return out

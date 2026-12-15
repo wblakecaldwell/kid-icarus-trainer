@@ -258,6 +258,9 @@ def main():
     ppo_kwargs = {k: v for k, v in config["ppo"].items() if k not in ("lr_end", "bc_init", "critic_warmup_rollouts")}
     lr_start = float(ppo_kwargs["learning_rate"])
     ppo_kwargs["learning_rate"] = lr_start
+    target_kl = float(ppo_kwargs.pop("target_kl", 0.0) or 0.0)
+    if target_kl > 0.0:
+        ppo_kwargs["target_kl"] = target_kl
     lr_end = float(config["ppo"].get("lr_end", 0.0))
     bc_init = config["ppo"].get("bc_init", "")
     critic_warmup_rollouts = int(config["ppo"].get("critic_warmup_rollouts", 0))
@@ -271,10 +274,20 @@ def main():
             print("carrying on from", start, f"(losslessly widened to obs_version={config['view'].get('obs_version', 1)})", flush=True)
         else:
             saved = PPO.load(start, device=config["device"])
-            if saved.n_steps != ppo_kwargs["n_steps"] or saved.batch_size != ppo_kwargs["batch_size"] or saved.gamma != ppo_kwargs["gamma"] or saved.ent_coef != ppo_kwargs["ent_coef"]:
+            saved_clip = saved.clip_range(1.0) if callable(saved.clip_range) else saved.clip_range
+            needs_rebuild = (
+                saved.n_steps != ppo_kwargs["n_steps"]
+                or saved.batch_size != ppo_kwargs["batch_size"]
+                or saved.gamma != ppo_kwargs["gamma"]
+                or saved.ent_coef != ppo_kwargs["ent_coef"]
+                or saved.n_epochs != ppo_kwargs["n_epochs"]
+                or abs(float(saved_clip) - float(ppo_kwargs["clip_range"])) > 1e-9
+                or saved.target_kl != ppo_kwargs.get("target_kl")
+            )
+            if needs_rebuild:
                 model = PPO("MultiInputPolicy", envs, seed=config["seed"], device=config["device"], verbose=0, **ppo_kwargs, **network)
                 model.policy.load_state_dict(saved.policy.state_dict())
-                print("carrying on from", start, f"(rebuilt PPO for new hyperparams: n_steps={ppo_kwargs['n_steps']}, lr={lr_start})", flush=True)
+                print("carrying on from", start, f"(rebuilt PPO for new hyperparams: n_steps={ppo_kwargs['n_steps']}, lr={lr_start}, clip={ppo_kwargs['clip_range']}, epochs={ppo_kwargs['n_epochs']}, target_kl={ppo_kwargs.get('target_kl')})", flush=True)
             else:
                 model = PPO.load(start, env=envs, device=config["device"], custom_objects={"learning_rate": lr_start})
                 print("carrying on from", start, flush=True)

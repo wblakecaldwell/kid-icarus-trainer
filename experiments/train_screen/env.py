@@ -140,10 +140,16 @@ NEAR_AND_FAR = {"two": two_views, "wide": wide_views, "wide-full": wide_full_vie
 
 
 def map_spaces(view=None):
-    """Observation spaces for the structured "map" view (v1 legacy, v2, or v3 stage-agnostic)."""
+    """Observation spaces for the structured "map" view (v1 legacy, v2, v3, or v4 temporal-memory)."""
     from experiments.train_screen import block_map, enemy_list
     view = view or {}
     obs_version = view.get("obs_version", 1)
+    if obs_version >= 4:
+        return {
+            "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V4, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
+            "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS_V4,), np.float32),
+            "entities": gym.spaces.Box(-1.0, 1.0, (enemy_list.MOST, enemy_list.ENTITY_FEATURES_V4), np.float32),
+        }
     if obs_version >= 3:
         return {
             "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V3, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
@@ -320,7 +326,27 @@ class ScreenEnv(gym.Env):
             prev = getattr(self, "enemies_before", None)
             arrs = enemy_list.arrows(ram) if playing else []
             in_any_room = in_room or bool(getattr(self, "room", False))
-            if obs_version >= 3:
+            if obs_version >= 4:
+                if playing:
+                    item = enemy_list.stage_item(ram)
+                    if item is not None:
+                        now = dict(now)
+                        now[enemy_list.ITEM_BASE] = (enemy_list.HEART, item[1], item[2])
+                tables = enemy_list.enemy_tables(self.emulator) if playing else (None, None)
+                stats = enemy_list.enemy_combat_stats(ram, now, tables) if playing else {}
+                mem_scalars, recent_dwell = self._update_v4_memory(obs_reading, playing, in_any_room)
+                vel_prev = getattr(self, "enemy_vel_before", None)
+                seen = {
+                    "map": block_map.layers_v4(
+                        shown, now, prev, arrs, stats,
+                        recent_dwell=recent_dwell if playing else None,
+                        reading=obs_reading if playing else None,
+                    ),
+                    "numbers": block_map.numbers_v4(obs_reading, ram, full, in_room=in_any_room, memory_scalars=mem_scalars),
+                    "entities": enemy_list.entities_v4(now, prev, vel_before=vel_prev, combat_stats=stats),
+                }
+                self.enemy_vel_before = enemy_list.enemy_velocities(now, prev) if playing else None
+            elif obs_version >= 3:
                 if playing:
                     item = enemy_list.stage_item(ram)
                     if item is not None:
@@ -349,6 +375,92 @@ class ScreenEnv(gym.Env):
             seen["enemies"] = enemy_list.numbers(now, getattr(self, "enemies_before", None), self.config["view"].get("enemy_kinds", 1))
             self.enemies_before = now if playing else None
         return seen
+
+    def _update_v4_memory(self, obs_reading, playing, in_any_room):
+        """Maintain stage-agnostic short-term temporal memory for obs_version 4.
+
+        Resets cleanly on new episodes (self.enemies_before is None) and clears spatial/height
+        buffers on side-room entry/exit so main-stage and room coordinates never mix.
+        """
+        from experiments.train_screen import enemy_list
+        fresh_episode = getattr(self, "enemies_before", None) is None
+        if fresh_episode or not hasattr(self, "_v4_dwell"):
+            self._v4_in_room = in_any_room
+            self._v4_dwell = {}
+            self._v4_pos_hist = deque(maxlen=16)
+            self._v4_last_across = None
+            self._v4_unwrapped_x = 0.0
+            self._v4_best_up = None
+            self._v4_steps_since_best = 0
+            self._v4_prev_health = int(obs_reading.health)
+            self._v4_steps_since_hit = 1000
+            self._v4_act_ema = [0.0, 0.0, 0.0, 0.0]
+            self.enemy_vel_before = None
+        elif in_any_room != self._v4_in_room:
+            self._v4_in_room = in_any_room
+            self._v4_dwell = {}
+            self._v4_pos_hist = deque(maxlen=16)
+            self._v4_last_across = None
+            self._v4_unwrapped_x = 0.0
+            self._v4_best_up = None
+            self._v4_steps_since_best = 0
+            self.enemy_vel_before = None
+
+        if playing:
+            up, across = block_map.feet(obs_reading)
+            cell = (up // block_map.BLOCK, (across // block_map.BLOCK) % block_map.COLUMNS)
+            decayed = {}
+            for k, v in self._v4_dwell.items():
+                nv = v * 0.94
+                if nv >= 0.02:
+                    decayed[k] = nv
+            decayed[cell] = min(1.0, decayed.get(cell, 0.0) + 0.18)
+            self._v4_dwell = decayed
+
+            if self._v4_last_across is not None:
+                self._v4_unwrapped_x += enemy_list._gap(across, self._v4_last_across)
+            self._v4_last_across = across
+            self._v4_pos_hist.append((up, self._v4_unwrapped_x))
+
+            if self._v4_best_up is None or up > self._v4_best_up:
+                self._v4_best_up = up
+                self._v4_steps_since_best = 0
+            else:
+                self._v4_steps_since_best += 1
+
+            hp = int(obs_reading.health)
+            if hp < self._v4_prev_health:
+                self._v4_steps_since_hit = 0
+            else:
+                self._v4_steps_since_hit = min(self._v4_steps_since_hit + 1, 1000)
+            self._v4_prev_health = hp
+
+            if not fresh_episode:
+                held = getattr(self, "_last_held", ())
+                ax = (1.0 if "RIGHT" in held else 0.0) - (1.0 if "LEFT" in held else 0.0)
+                ay = (1.0 if "UP" in held else 0.0) - (1.0 if "DOWN" in held else 0.0)
+                aj = 1.0 if "A" in held else 0.0
+                ab = 1.0 if "B" in held else 0.0
+                alpha = 0.35
+                ema = self._v4_act_ema
+                ema[0] = (1.0 - alpha) * ema[0] + alpha * ax
+                ema[1] = (1.0 - alpha) * ema[1] + alpha * ay
+                ema[2] = (1.0 - alpha) * ema[2] + alpha * aj
+                ema[3] = (1.0 - alpha) * ema[3] + alpha * ab
+
+        if self._v4_pos_hist:
+            old_up, old_ux = self._v4_pos_hist[0]
+            cur_up, cur_ux = self._v4_pos_hist[-1]
+            recent_dy = float(np.clip((cur_up - old_up) / 48.0, -1.0, 1.0))
+            recent_dx = float(np.clip((cur_ux - old_ux) / 64.0, -1.0, 1.0))
+        else:
+            recent_dy = 0.0
+            recent_dx = 0.0
+        stall_pressure = float(min(self._v4_steps_since_best, 150) / 75.0 - 1.0)
+        recent_hit = float(2.0 * np.exp(-self._v4_steps_since_hit / 15.0) - 1.0)
+        ema_x, ema_y, ema_j, ema_b = self._v4_act_ema
+        scalars = [recent_dy, recent_dx, stall_pressure, recent_hit, ema_x, ema_y, ema_j * 2.0 - 1.0, ema_b * 2.0 - 1.0]
+        return scalars, self._v4_dwell
 
     def _picture(self):
         """The current picture as the player is shown it: layers, then rows, then columns."""
@@ -433,6 +545,7 @@ class ScreenEnv(gym.Env):
         self.altitude_before = None  # his height one step before the last reading; used to tell standing from the air
         self.first_stage = self.reading.stage
         self.steps = self.since_progress = 0
+        self._last_held = ()
         self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the stage's blocks again
         return self._observe()
 
@@ -440,6 +553,7 @@ class ScreenEnv(gym.Env):
         pay, before, altitude_before = self.config["reward"], self.reading, self.altitude_before
         self.altitude_before = self.altitude(before)
         held = self.held(action)
+        self._last_held = held
         # Thin-floor crouch-drop detection: look ahead with vs without DOWN held to check if crouch caused sinking.
         crouch_drops_him = False
         if ("DOWN" in held and pay.get("dropped_through_floor", 0.0) and before.status == states.PLAYING

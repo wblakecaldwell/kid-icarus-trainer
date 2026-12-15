@@ -1,46 +1,47 @@
 # STATUS.md — Kid Icarus Solver
 
-Updated: 2026-12-10 | Mode: **Pure Gym (0% real stages)** | Compute: Apple Silicon (M5 Pro local)
+Updated: 2026-12-14 | Mode: **Pure Gym (0% real stages)** | Compute: Apple Silicon (M5 Pro local)
 
 ## Current Champions & Leaders (`seed=100`, `experiments/bench.py`)
 
-- **Overall Balanced Champion:** `057-v2_swarm_steps/model` (`best_model.zip`, `obs_version=2`, `arch=map_v2`, `buttons=clean`, 0% real)
-  - **Stage 1:** `2/50` blind + `2/50` noisy clears (`4/100`), `2,004` / `1,704 px` med, `2,500` / `2,389 px` p90, `0/50` stalls, `0/19` blind SR deaths
-  - **Stage 2:** `1,339` / `1,289 px` med (`1,704` / `1,494 px` p90, `4/50` falls), `4/50` start stalls
-  - **Held-out Gym / Nose:** `280/308 (90.9%)` no-en, `287/308 (93.2%)` w/ enemies, `42/50 (84.0%)` Nose
-- **Stage 1 Clear & Distance Leader (`obs_v3`):**
-  - `071-v3_balanced_decoy_thin@60`: **8/100 combined S1 clears (`4/50 = 8.0%` blind + `4/50 = 8.0%` noisy)**, `0/50` stalls, `0/25` blind SR deaths, `7/9` falls, `2,564 / 2,681 px` p90 (`071@75` hit record `5/50 = 10.0%` noisy clears).
-  - `069-v3_fast_lowhp_swarm@75`: **7/100 combined S1 clears (`4/50` blind + `3/50` noisy)**, all-time record medians **2,102 px blind / 2,052 px noisy**, **2,682 / 2,681 px p90**, `0/50` stalls, **0/27 combined SR deaths (`100%`)**, `90%` Nose.
-- **Best Balanced `obs_v3` & Stage 2 p90 Leader:**
-  - `072-v3_clean_decoy_s2push@45`: **1,376 px S2 blind med** (beats `057`), all-time record **2,004 px S2 blind p90 / 1,875 px noisy p90** (`1,261 px` noisy med, `1/50` start stall), **4/100 S1 clears** (`1/50` blind + `3/50` noisy, `1,867 / 1,879 px` med, `0/50` stalls, `95.9%` SR survival), `90.3% / 88.0%` Gym, `80%` Nose.
-- **Stage 2 Distance Leader:** `053-v2_reaper_endurance/model` (`1,403 px` blind / `1,348 px` noisy, `1/1` S1 clears); `064@75` holds `obs_v3` Stage 2 max (`2,234 px`, `1,349 px` med).
+- **Overall Champion & Blind Stage 1 Clear Record (`obs_v4`):** `077-v4_ent_balanced/model` (`best_model.zip`, `obs_version=4`, `arch=map_v2`, `buttons=clean`, 0% real)
+  - **Stage 1:** **All-time blind record `5/50 (10.0%)` clears** + `2/50` noisy (**`7/100` combined**, `9/50 = 18%` reached exit-door screen), `1,989` / `1,850 px` med, **`2,682` / `2,389 px` p90** (ties blind p90 record), **`0/100` stalls**, **`0/21` blind SR deaths**, `6/50` blind falls
+  - **Stage 2:** `1,113` / `858 px` med (`1,630` / `1,538 px` p90, **`3/50` blind falls**, `0/8` SR deaths, `7` blind / `9` noisy Screen-0 stalls)
+  - **Held-out Gym / Nose:** `281/308 (91.2%)` no-en, `284/308 (92.2%)` w/ enemies, **`45/50 (90.0%)` Nose**
+- **Best Balanced `obs_v4` Stage 2 + Stage 1 Peak:** `077-v4_ent_balanced@45`
+  - **Stage 2:** **`1,356 px` blind med** (beats `057`), **`1,830 / 1,581 px` p90**, `<= 3/50` blind falls, `7` blind / **`2` noisy** Screen-0 stalls
+  - **Stage 1:** `5/100` clears (`3` blind + `2` noisy), `1,788 / 1,872 px` med, `2,339 / 2,666 px` p90, **`0/100` stalls**, **`0/34` blind SR deaths**
+  - **Gym / Nose:** `91.9% / 89.6%` Gym, **`46/50 (92.0%)` Nose**
+- **Held-Out Gym w/ Enemies Record (`obs_v4`):** `075-v4_cool_unify@45` — **`290/308 (94.2%)` Gym w/ enemies**, `92.9%` no-en, `5/100` S1 clears (`12/100` reached final screen), `0/100` stalls, `0/52` SR deaths, `<= 3` blind S1 falls.
+- **Historical Specialist Leaders (0% real):**
+  - Combined S1 clears: `071@60` (`8/100 = 4+4`, `obs_v3`); S1 blind/noisy med: `069@75` (`2,102 / 2,052 px`, `7/100` clears, `obs_v3`).
+  - Stage 2 p90: `072@45` (`2,004 / 1,875 px` p90, `1,376 px` blind med, `1` stall, `obs_v3`); Stage 2 med: `053` (`1,403 / 1,348 px`, `obs_v2`) and `057` (`1,339 / 1,289 px`, `obs_v2`).
 
 ## Leaderboard (`seed=100`, `experiments/bench.py`)
 
 | Run / Copy | Obs / Real% | Gym (no-en / en) | Nose | Stage 1 blind / noisy (med px) | Stage 2 blind / noisy (med px) | Clears S1 (b/n) / S2 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **`057-v2_swarm_steps`** *(Champ)* | v2 / 0% | 90.9% / **93.2%** | 84% | 2,004 / 1,704 (p90 2,500) | 1,339 / **1,289** (4f, 4st) | 2 / 2 / 0 |
-| **`072-v3_clean_decoy_s2push@45`** | v3 / 0% | 90.3% / 88.0% | 80% | 1,867 / 1,879 (0st, 96% SR) | **1,376** / 1,261 (p90 **2,004**, 1st) | 1 / 3 / 0 |
-| **`069-v3_fast_lowhp_swarm@75`** | v3 / 0% | 91.6% / 89.3% | **90%** | **2,102** / **2,052** (p90 **2,682**, 0/27 SR) | 859 / 847 (6f, 22st) | **4 / 3** / 0 |
-| **`071-v3_balanced_decoy_thin@60`** | v3 / 0% | **91.9%** / 89.9% | 82% | 1,754 / 1,795 (p90 2,564/2,681) | 657 / 522 (30st) | **4 / 4** / 0 |
-| `066-v3_steps_pickups@75` | v3 / 0% | 92.5% / **93.5%** | **94%** | 1,898 / 1,682 (0st) | 1,262 / 943 (p90 1,931, 5f, 4st) | 1 / 1 / 0 |
-| `053-v2_reaper_endurance` | v2 / 0% | 90.3% / 88.0% | 76% | 1,734 / 1,746 | **1,403** / **1,348** (p90 1,828) | 1 / 1 / 0 |
+| **`077-v4_ent_balanced/model`** *(Champ)* | v4 / 0% | 91.2% / 92.2% | **90%** | 1,989 / 1,850 (p90 **2,682**, 0st, 0/21 SR) | 1,113 / 858 (p90 1,630/1,538, **3f**) | **5 / 2** / 0 |
+| **`077-v4_ent_balanced@45`** | v4 / 0% | 91.9% / 89.6% | **92%** | 1,788 / 1,872 (p90 2,339/2,666, 0/34 SR) | **1,356** / 995 (p90 1,830/1,581, **<=3f**) | 3 / 2 / 0 |
+| **`075-v4_cool_unify@45`** | v4 / 0% | 92.9% / **94.2%** | 84% | 1,910 / 1,956 (p90 2,614/2,658, 0/52 SR) | 859 / 840 (p90 1,534, 4f, 16st) | 2 / 3 / 0 |
+| `057-v2_swarm_steps` | v2 / 0% | 90.9% / 93.2% | 84% | 2,004 / 1,704 (p90 2,500) | 1,339 / **1,289** (4f, 4st) | 2 / 2 / 0 |
+| `072-v3_clean_decoy_s2push@45` | v3 / 0% | 90.3% / 88.0% | 80% | 1,867 / 1,879 (0st, 96% SR) | **1,376** / 1,261 (p90 **2,004**, 1st) | 1 / 3 / 0 |
+| `071-v3_balanced_decoy_thin@60` | v3 / 0% | 91.9% / 89.9% | 82% | 1,754 / 1,795 (p90 2,564/2,681) | 657 / 522 (30st) | 4 / **4** / 0 |
+| `069-v3_fast_lowhp_swarm@75` | v3 / 0% | 91.6% / 89.3% | 90% | **2,102** / **2,052** (p90 **2,682**, 0/27 SR) | 859 / 847 (6f, 22st) | 4 / 3 / 0 |
 
-## Overnight Pure-Gym `obs_v3` Ratchet Summary (`064`–`072`, 9 x 80m rounds)
+## `obs_v4` Temporal Memory & Drift-Control Ratchet (`073`–`077`, 5 x 60m)
 
-- **New individual records set (`obs_v3`, 0% real stages):**
-  - Stage 1 clears: `4/50 (8.0%)` blind (`069@75`, `069/model`, `070@75`, `071@60`), `5/50 (10.0%)` noisy (`071@75`), **`8/100` combined (`071@60`)** — 2x `057`.
-  - Stage 1 distance & survival: **`2,102 px` blind / `2,052 px` noisy med**, **`2,682 / 2,681 px` p90** (`069@75`), **`0/48` SR deaths across all `070` checkpoints** (`0/27` at `069@75`, `0/40` at `069/model`), `3/50` blind falls (`065@45`).
-  - Stage 2: **`2,004 px` blind / `1,875 px` noisy p90** (`072@45`, `1,376 px` med, `1` start stall), **`2,234 px` blind max** (`064@75`), **`2,240 px` noisy max** (`066@60`).
-  - Gym & Nose: **`291/308 (94.5%)` Gym no-en** (`070@75`), **`289/308 (93.8%)` Gym w/ enemies** (`065@75`), **`48/50 (96.0%)` Nose** (`069@45`).
-- **Verified diagnostic lessons (`064`–`072`):**
-  1. **Side-room deaths solved:** Raising `decoy_doors.penalty` from `0.30-0.40` -> `1.50` (`share=0.55, max=3`) eliminated Stage 1 Enemy Lair deaths (`0/32` in `068/model`, `0/27` in `069@75`, `0/48` across all `070` snapshots).
-  2. **Stage 1 Screen-0 (`x=130`) stall fix:** Heavy flat `cave/low-cave=3.0` with diluted `steps` caused Pit to push into the 1-block solid step under the `r=10` ceiling; raising `steps=4.5-5.5` + capping `kills_paid_per_floor=2` (`per_kill=0.85, per_heart=0.25`) eliminated Stage 1 stalls and Snake floor-farming.
-  3. **Stage 2 thin-floor (`600-912px`) fall fix:** Diluting `thin-floors`/`up-through` caused `26/50` Stage 2 falls in `067@45`; restoring `thin-floors=4.0-4.5` + `up-through=2.6-3.0` cut falls back to `5-9/50`.
-  4. **Stage 2 Screen-0 (`col 12`) stall root cause:** Setting `enemies.lowest_health=1` on climbing levels (`067`) drove `43-48%` `hurt` endings on `cave`/`low-cave` and baked overhang hesitation into `067`–`071` (`16-50/50` S2 stalls). Branching cleanly from pre-`067` `066@75` with `lowest_health=2` + `kills_paid_per_floor=2` (`072@45`) immediately restored `1/50` S2 stalls and set the `2,004 px` S2 p90 record.
-  5. **Late-run PPO oscillation:** Runs `064`–`072` repeatedly peaked at `@45-@60` before drifting into start stalls at `@75-@80` under `clip_range=0.20, n_epochs=4, lr=2.5-3.0e-5`.
+- **Architecture & infrastructure added (100% Pure Gym, lossless `v3 -> v4` widening):**
+  - **`obs_version: 4`:** 13-channel map (+fading `recent_dwell` trail ch 12), 18 body/memory scalars (+1s `dy/dx`, `stall_pressure`, decaying `recent_hit`, and 4-channel action EMAs), and `(12, 11)` entities (+per-entity `ax/ay` acceleration). Verified `< 1e-5` policy/value equivalence on widening (`TestObsV4TemporalMemory`).
+  - **`ppo.target_kl` + full hyperparam PPO rebuild** in `experiments/train_gym/train.py`, curing late-run `@60` PPO collapse.
+  - **Procedural `breakout` kind (`composite-9`, 36 proven levels):** symmetric left/right enclosed thick-ceiling corner chimneys, floating solid roof blockers, and upper screen-wrap ledges.
+- **Verified findings (`073`–`077`):**
+  1. **Temporal memory ramp:** New `v4` input norms grew steadily (`dwell 0.11 -> 0.31`, `recent_hit 0.085 -> 0.227`, `ax/ay 0.04 -> 0.082`) while pushing Gym w/ enemies to `94.2%` (`075@45`) and Gym no-en to `94.5%` (`076@30`).
+  2. **HP-conserving clear bonus (`door_hp_bonus=2.0`) + `decoy_doors.penalty=1.60`:** Cut Stage 1 blind falls to `<= 3–6/50`, locked side-room survival at `100%` (`0/52` in `075@45`, `0/21` in `077/model`), and lifted blind Stage 1 clears to **`5/50 (10.0%)`**.
+  3. **Policy entropy lock-in vs Stage 2 Screen-0 stalls:** `075@45` climbed Screen-0 2x faster than `057` when it broke out, but had over-sharpened to `mean_entropy=1.353` (vs `1.428` in `057`, `1.466` in `072@45`). Raising `ent_coef 0.0070 -> 0.0088` with right-sized `breakout=2.5` (`077`) restored `entropy=1.480`, cut S2 Screen-0 stalls (`16 -> 7` blind, `10 -> 2` noisy at `@45`), and produced the `10.0%` blind Stage 1 record at `@60`.
+  4. **Pool diversity matters:** Over-weighting the 36-level `composite-9` pool at `6.5` (`076`) diluted `marathon` (`53% -> 44%`) and overfit; right-sizing to `2.5` (`077`) avoided dilution.
 
 ## Known Blockers & Next Step
 
-- **Blocker:** No single checkpoint yet combines `069@75`/`071@60`'s Stage 1 clear rate (`7-8/100`, `2,102 px` med) with `072@45`'s Stage 2 zero-stall climbing (`1,376 px` med, `2,004 px` p90, `1` stall) and `>= 92%` Gym w/ enemies; Stage 2 `2,144 px` wrap-around ledge also stalls late runs.
-- **Next Step:** Resume tight-trust-region PPO (`clip_range=0.15`, `n_epochs=3`, `ent_coef=0.0072`, `lr=2.0e-5 -> 6.0e-6`) from `072-v3_clean_decoy_s2push/model_at_45_minutes` with `lowest_health=2`, `kills_paid_per_floor=2`, `per_health_point_lost=1.95`, `per_platform=1.15`, `door=7.0`, `decoy_doors.penalty=1.20`, `nose_room.share=0.16`, `marathon=5.5`, `pillars=5.5`, `thin-floors=4.5`, `steps=4.5`, `long-jumps=3.5`.
+- **Blockers:** (1) `obs_v4` temporal weights are still ~10–15% of `v3` scale (especially `stall_pressure` at `0.05` because gym timeouts are `0%`). (2) Stage 2 still has `7` blind Screen-0 stalls and dies in `1200–1599 px` (`enemy_17`, `enemy_9`, `enemy_105`) before reaching the `2,144+ px` exit zone (`max=2,155 px`). (3) Stage 1 still loses ~25/50 runs to `1600–1999 px` Flier (`65/66`) + Reaper (`9/105`) attrition.
+- **Next Step:** Expand `breakout` to ~120+ proven levels (`composite-10`), then continue `obs_v4` PPO from `077-v4_ent_balanced/model` (and/or test a parallel branch from `077@45`) with `ent_coef=0.0085`, `lr=1.8e-5 -> 5.0e-6`, `clip_range=0.14`, `target_kl=0.016`, `door=7.0`, `door_hp_bonus=2.5`, `marathon=6.5`, `breakout=3.5`, and heavier `enemy_9`/`enemy_17`/`enemy_105` upper-screen swarm waves to push blind Stage 1 clears past `15%` and hunt for the first blind Stage 2 clear.

@@ -602,5 +602,103 @@ class TestObsV3WrapFixPaySwarmAndMarathon(unittest.TestCase):
             env.close()
 
 
+class TestObsV4TemporalMemory(unittest.TestCase):
+    """Verify obs_version 4 temporal memory (recent dwell, stall/progress/action scalars, enemy accel) and lossless v3->v4 widening."""
+
+    def test_entity_acceleration_and_v4_shapes_and_lossless_v3_widening(self):
+        import numpy as np
+        import torch
+        from stable_baselines3 import PPO
+        from experiments.play_real import stage_env
+        from experiments.record_video import map_picture
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_gym.map_network import MapExtractorV2
+        from experiments.train_gym.train import widen, widening
+        from experiments.train_screen import block_map, enemy_list
+
+        # 1) Enemy acceleration (ax, ay) across 3 consecutive frames, including wrap seam.
+        t0 = {0x760: (65, 124, 20)}
+        t1 = {0x760: (65, -128, 18)}   # vx=+4, vy=-2
+        t2 = {0x760: (65, -122, 12)}   # vx=+6 (ax=+2 -> +0.5), vy=-6 (ay=-4 -> -1.0)
+        vel_t1 = enemy_list.enemy_velocities(t1, t0)
+        stats = {0x760: (0.25, 0.2)}
+        e4 = enemy_list.entities_v4(t2, t1, vel_before=vel_t1, combat_stats=stats)
+        self.assertEqual(e4.shape, (12, 11))
+        self.assertAlmostEqual(float(e4[0, 3]), 6.0 / 8.0, places=5)
+        self.assertAlmostEqual(float(e4[0, 4]), -6.0 / 8.0, places=5)
+        self.assertAlmostEqual(float(e4[0, 7]), 0.25, places=5)
+        self.assertAlmostEqual(float(e4[0, 8]), 0.2, places=5)
+        self.assertAlmostEqual(float(e4[0, 9]), 0.5, places=5)
+        self.assertAlmostEqual(float(e4[0, 10]), -1.0, places=5)
+
+        # 2) Gym & real-stage parity + lossless widening from v3 checkpoint.
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["kinds"] = {"flat": 1}
+        cfg["view"] = {"style": "map", "obs_version": 4, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["nose_room"] = dict(cfg["nose_room"], share=0.0)
+
+        genv = GymEnv(cfg)
+        try:
+            obs0, _ = genv.reset(seed=0, options={"kind": "flat", "start": 0, "enemies": False})
+            self.assertEqual(obs0["map"].shape, (13, 18, 16))
+            self.assertEqual(obs0["numbers"].shape, (18,))
+            self.assertEqual(obs0["entities"].shape, (12, 11))
+            self.assertGreater(float(obs0["map"][12, block_map.PIT_ROW, block_map.PIT_COLUMN]), 0.1)
+            self.assertAlmostEqual(float(obs0["numbers"][12]), -1.0, places=5)  # stall_pressure starts at -1
+
+            # Step right+shoot for 10 steps without climbing: action EMAs, dwell, and stall_pressure all move.
+            obs_n = obs0
+            for _ in range(10):
+                obs_n, _, done, trunc, _ = genv.step(9)  # ("RIGHT", "B")
+                if done or trunc:
+                    break
+            self.assertGreater(float(obs_n["numbers"][12]), float(obs0["numbers"][12]))  # stall pressure rose
+            self.assertGreater(float(obs_n["numbers"][14]), 0.5)   # ema_x > 0 (moving RIGHT)
+            self.assertGreater(float(obs_n["numbers"][17]), 0.5)   # ema_shoot > 0 (pressing B)
+            self.assertGreater(float(obs_n["map"][12].sum()), 0.2) # fading dwell trail active
+
+            # Video renderer handles obs_version=4 cleanly.
+            pic = map_picture(obs_n)
+            self.assertEqual(pic.ndim, 3)
+
+            model_v4 = PPO("MultiInputPolicy", genv, device="cpu", policy_kwargs={"features_extractor_class": MapExtractorV2})
+            self.assertLess(sum(p.numel() for p in model_v4.policy.parameters()), 600_000)
+
+            src_v3 = REPO / "experiments" / "train_gym" / "runs" / "072-v3_clean_decoy_s2push" / "model_at_45_minutes.zip"
+            if src_v3.exists():
+                self.assertTrue(widening(src_v3, genv))
+                saved_v3 = PPO.load(src_v3, device="cpu")
+                widen(model_v4, saved_v3)
+                obs_v3 = {"map": obs_n["map"][:12], "numbers": obs_n["numbers"][:10], "entities": obs_n["entities"][:, :9]}
+                with torch.no_grad():
+                    t_v3, _ = saved_v3.policy.obs_to_tensor(obs_v3)
+                    t_v4, _ = model_v4.policy.obs_to_tensor(obs_n)
+                    d_v3 = saved_v3.policy.get_distribution(t_v3).distribution.logits
+                    d_v4 = model_v4.policy.get_distribution(t_v4).distribution.logits
+                    val_v3 = saved_v3.policy.predict_values(t_v3)
+                    val_v4 = model_v4.policy.predict_values(t_v4)
+                self.assertLess(float((d_v3 - d_v4).abs().max()), 1e-5)
+                self.assertLess(float((val_v3 - val_v4).abs().max()), 1e-5)
+        finally:
+            genv.close()
+
+        for stage in (1, 2):
+            renv, _ = stage_env(dict(cfg, judge_stage=stage))
+            try:
+                robs, _ = renv.reset(seed=100)
+                self.assertEqual(robs["map"].shape, (13, 18, 16))
+                self.assertEqual(robs["numbers"].shape, (18,))
+                self.assertEqual(robs["entities"].shape, (12, 11))
+                act, _ = model_v4.predict(robs, deterministic=True)
+                robs2, _, _, _, _ = renv.step(act)
+                self.assertEqual(robs2["map"].shape, (13, 18, 16))
+                self.assertEqual(robs2["numbers"].shape, (18,))
+            finally:
+                renv.close()
+
+
 if __name__ == "__main__":
     unittest.main()

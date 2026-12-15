@@ -162,6 +162,7 @@ class GymEnv(ScreenEnv):
         gym.Env.reset(self, seed=seed)
         options = options or {}
         self._last_action = None
+        self._last_held = ()
         self.room = self._nose_room(options)
         if self.room:
             return self._reset_room()
@@ -530,6 +531,7 @@ class GymEnv(ScreenEnv):
         self.step_limit = real["seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
         self.stall_limit = real["stall_seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
         self.steps = 0
+        self._last_held = ()
         return self._observe(), {}
 
     def _real_height_paid(self, before, reading):
@@ -614,6 +616,7 @@ class GymEnv(ScreenEnv):
                                    per_kill=room["per_kill"], kills_paid_per_floor=10 ** 6), self.reading)
         self.step_limit = room["seconds"] * FRAMES_A_SECOND // self.config["frames_per_step"]
         self.steps = 0
+        self._last_held = ()
         return self._observe(), {}
 
     def _noses(self, alive=False):
@@ -664,9 +667,11 @@ class GymEnv(ScreenEnv):
         if self.sticky_action_prob > 0.0 and self._last_action is not None and self.np_random.random() < self.sticky_action_prob:
             action = self._last_action
         self._last_action = action
+        held = self.held(action)
+        self._last_held = held
         if self.room:
             return self._step_room(action)
-        self.emulator.step(self.held(action), self.config["frames_per_step"])
+        self.emulator.step(held, self.config["frames_per_step"])
         return self.judge()
 
     def _step_room(self, action):

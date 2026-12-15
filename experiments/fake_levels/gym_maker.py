@@ -240,6 +240,8 @@ def make_level(kind, seed):
         return _make_marathon(kind, seed)
     if kind == "pillars":
         return _make_pillars(kind, seed)
+    if kind == "breakout":
+        return _make_breakout(kind, seed)
     if kind in SHAPES:
         return _make_shaped(kind, seed)
     recipe = RECIPES[kind]
@@ -1287,6 +1289,7 @@ ALCOVE_KEY = 123
 ALCOVE_SCREENS = 3
 MARATHON_KEY = 127
 PILLARS_KEY = 131
+BREAKOUT_KEY = 137
 UPPER_NARROW_THIN = tuple(floor for floor in COMPOSITE_THIN if floor.width <= 2)
 UPPER_NARROW_SOLID = tuple(floor for floor in COMPOSITE_SOLID if floor.width <= 3)
 
@@ -1678,6 +1681,8 @@ def _make_upper(kind, seed, screens=UPPER_SCREENS, key=UPPER_KEY, min_row=26, mi
         return Level(kind, seed, screens, tuple(platforms), tuple(steps), tuple(scenery))
 
     raise ValueError(f"{kind} seed {seed}: no {kind} level fit")
+
+
 def _make_marathon(kind, seed):
     """5-6 screen marathon climbs blending solid-floor corridors, open-air climbs, wrap jumps, and narrow upper ledges."""
     random = np.random.default_rng([MARATHON_KEY, seed])
@@ -2123,6 +2128,270 @@ def _make_pillars(kind, seed):
                 way = wrap_way
 
         if not ok or len(platforms) < min_platforms or here.row < min_row:
+            continue
+
+        if here.floor.width < 3 or here.floor.thin:
+            exit_f = COMPOSITE_SOLID_WIDE[random.integers(len(COMPOSITE_SOLID_WIDE))]
+            leave = here.end(way)
+            land_col = (leave.column + way * 2) % COLUMNS
+            col = land_col if way > 0 else land_col - exit_f.width + 1
+            if col < 0 or col + exit_f.width > COLUMNS:
+                way = -way
+                leave = here.end(way)
+                land_col = (leave.column + way * 2) % COLUMNS
+                col = land_col if way > 0 else land_col - exit_f.width + 1
+            final = add_jump(here, min(max_row, here.row + 2), col, exit_f, way)
+            if final is None:
+                continue
+            here = final
+
+        far = here.end(way)
+        door = Platform(here.row + EXIT_DOOR.height, far.column, EXIT_DOOR)
+        steps.append(Step(DOOR, way, Block(here.row, far.column - way), far))
+        platforms.append(door)
+        return Level(kind, seed, screens, tuple(platforms), tuple(steps), tuple(scenery))
+
+    raise ValueError(f"{kind} seed {seed}: no {kind} level fit")
+
+
+def _make_breakout(kind, seed):
+    """3-4 screen Pure-Gym climbs emphasizing walled thick-overhang corner chimneys (left/right symmetric),
+    floating solid roof blockers over thin floors, and high-elevation screen-wrap ledges."""
+    random = np.random.default_rng([BREAKOUT_KEY, seed])
+    screens = int(random.choice((3, 4)))
+    top = screens * ROWS
+    max_row = top - CEILING_ROWS
+    min_row = (screens - 1) * ROWS + 1
+    thin_1 = tuple(f for f in COMPOSITE_THIN if f.width == 1)
+    thin_2 = tuple(f for f in COMPOSITE_THIN if f.width == 2)
+    thin_4 = tuple(f for f in COMPOSITE_THIN if f.width == 4)
+    solid_1 = COMPOSITE_SOLID_1
+    solid_23 = tuple(f for f in COMPOSITE_SOLID if f.width in (2, 3))
+    solid_4 = tuple(f for f in COMPOSITE_SOLID if f.width == 4)
+
+    for _attempt in range(60):
+        platforms, steps, scenery = [], [], []
+        wall_b = solid_1[random.integers(len(solid_1))]
+        # Start on a wide solid floor at START_ROW covering START_COLUMN.
+        first_floor = solid_4[random.integers(len(solid_4))]
+        start_chimney = bool(random.random() < 0.85)
+        start_on_right = bool(random.random() < 0.5)
+        first_col = START_COLUMN if (start_chimney and not start_on_right) else max(1, START_COLUMN - 1)
+        here = Platform(START_ROW, first_col, first_floor)
+        platforms.append(here)
+        way = int(random.choice((-1, 1)))
+
+        def add_jump(src, target_row, target_col, floor, jump_way, allow_tight=False):
+            if target_row > max_row or target_col < 0 or target_col + floor.width > COLUMNS:
+                return None
+            new = Platform(target_row, target_col, floor)
+            if not allow_tight and any(_near(new, old) for old in platforms if old is not src):
+                return None
+            if allow_tight and any(new.cells() & old.cells() for old in platforms if old is not src):
+                return None
+            leave = src.end(jump_way)
+            land = new.end(-jump_way)
+            dist = ((land.column - leave.column) * jump_way) % COLUMNS
+            up = new.row - src.row
+            if up not in REACH:
+                return None
+            max_reach = REACH[up][1 if jump_way < 0 else 2]
+            if src.floor.width == 1:
+                max_reach = min(max_reach, 3 if up <= 2 else 2)
+            elif src.floor.width == 2:
+                max_reach = min(max_reach, 3 if up <= 2 else 2)
+            if not (1 <= dist <= max_reach):
+                return None
+            size = SHORT if dist <= 2 else (MEDIUM if dist <= 4 else LONG)
+            step = Step(JUMP, jump_way, leave, land, size)
+            if not allow_tight:
+                corridor = _corridor(step, (src, new))
+                if any(_inside(old, corridor) for old in platforms if old is not src):
+                    return None
+            steps.append(step)
+            platforms.append(new)
+            return new
+
+        def add_walk(src, target_col, floor, walk_way):
+            if target_col < 0 or target_col + floor.width > COLUMNS:
+                return None
+            new = Platform(src.row, target_col, floor)
+            if any(new.cells() & old.cells() for old in platforms if old is not src):
+                return None
+            leave = src.end(walk_way)
+            land = new.end(-walk_way)
+            steps.append(Step(WALK, walk_way, leave, land, ""))
+            platforms.append(new)
+            return new
+
+        def build_walled_chimney(base_plat, on_right, is_bottom=False):
+            """Enclosed low-ceiling chamber with a 3-block vertical chimney next to the chosen wall
+            and a 1-block wall-backed stepping ledge 3 rows above base_plat."""
+            nonlocal here, way
+            r0 = base_plat.row
+            if r0 + 8 > max_row - 2:
+                return False
+            gap_w = int(random.choice((3, 3, 4)))  # 3-block (tight) or 4-block corner chimney
+            thick = int(random.choice((2, 2, 1)))  # 2-row thick solid ceiling most of the time
+            if on_right:
+                wall_col, opp_wall = 15, 0
+                ledge_col = 14
+                roof_end = 14 - gap_w  # roof spans 1..roof_end (inclusive), e.g. 1..11 for gap_w=3
+                roof_plat_col = max(1, roof_end - 3)
+                jump_out_way = -1
+            else:
+                wall_col, opp_wall = 0, 15
+                ledge_col = 1
+                roof_start = 1 + gap_w  # roof spans roof_start..14, e.g. 4..14 for gap_w=3
+                roof_plat_col = min(COLUMNS - 5, roof_start)
+                jump_out_way = 1
+
+            # Walk across base_plat.row until within jump reach of ledge_col.
+            cur = base_plat
+            if on_right:
+                while cur.column + cur.floor.width < 12:
+                    w_col = cur.column + cur.floor.width
+                    w_floor = solid_4[random.integers(len(solid_4))] if w_col + 4 <= 15 else solid_23[0]
+                    if w_col + w_floor.width > 15:
+                        break
+                    nxt = add_walk(cur, w_col, w_floor, 1)
+                    if nxt is None:
+                        break
+                    cur = nxt
+            else:
+                while cur.column > 4:
+                    w_floor = solid_4[random.integers(len(solid_4))] if cur.column - 4 >= 1 else solid_23[0]
+                    w_col = cur.column - w_floor.width
+                    if w_col < 1:
+                        break
+                    nxt = add_walk(cur, w_col, w_floor, -1)
+                    if nxt is None:
+                        break
+                    cur = nxt
+
+            # Wall-backed stepping block 3 rows above base, tucked against wall_col.
+            ledge_f = solid_1[random.integers(len(solid_1))] if random.random() < 0.75 else (thin_1[0] if thin_1 else solid_1[0])
+            p_ledge = add_jump(cur, r0 + 3, ledge_col, ledge_f, -jump_out_way, allow_tight=True)
+            if p_ledge is None:
+                return False
+            # Roof landing platform 2 rows above ledge (r0 + 5), back across the chimney lip.
+            p_roof = add_jump(p_ledge, r0 + 5, roof_plat_col, solid_4[random.integers(len(solid_4))], jump_out_way, allow_tight=True)
+            if p_roof is None:
+                return False
+
+            occupied = {cell for p in platforms for cell in p.cells()}
+            # On Screen 0, fill the full floor across r0 so Pit starts inside an enclosed chamber;
+            # mid-climb, only extend floor toward the chimney wall so the entry jump stays unobstructed.
+            floor_cols = range(COLUMNS) if is_bottom else (range(base_plat.column, COLUMNS) if on_right else range(0, base_plat.column + base_plat.floor.width))
+            for c in floor_cols:
+                if (r0, c) not in occupied:
+                    scenery.append(Platform(r0, c, wall_b))
+            # Outer side walls enclosing the chamber (from r0+1 up to r0+7).
+            wall_cols = (wall_col, opp_wall) if is_bottom else (wall_col,)
+            for rw in range(r0 + 1, min(max_row, r0 + 8)):
+                for wc in wall_cols:
+                    if (rw, wc) not in occupied:
+                        scenery.append(Platform(rw, wc, wall_b))
+            # Wide solid ceiling overhang (1 or 2 rows thick) from opp_wall to the chimney lip.
+            c_range = range(1, roof_end + 1) if on_right else range(roof_start, 15)
+            for dr in range(thick):
+                rr = r0 + 5 - dr
+                for c in c_range:
+                    if (rr, c) not in occupied:
+                        scenery.append(Platform(rr, c, wall_b))
+            here, way = p_roof, jump_out_way
+            return True
+
+        # Segment 0: start with a walled thick-ceiling corner chimney right on Screen 0 (85% of seeds).
+        if start_chimney:
+            build_walled_chimney(here, start_on_right, is_bottom=True)
+
+        last_seg = "chimney"
+        for _ in range(10):
+            if here.row >= max_row - 5:
+                break
+            choices = ["roof_blocker", "roof_blocker", "wrap_ledge", "wrap_ledge", "narrow_thin", "chimney"]
+            if last_seg in choices and len(set(choices)) > 1:
+                choices = [c for c in choices if c != last_seg]
+            seg = choices[int(random.integers(len(choices)))]
+            last_seg = seg
+
+            if seg == "chimney":
+                # Jump up onto a mid-stage floor and build another walled corner chimney.
+                if here.row + 10 > max_row - 2:
+                    continue
+                on_right = bool(random.random() < 0.5)
+                b_col = 8 if on_right else 4
+                b_way = 1 if (b_col + 2 >= here.column + here.floor.width // 2) else -1
+                p_base = add_jump(here, here.row + 2, b_col, solid_4[random.integers(len(solid_4))], b_way)
+                if p_base is not None:
+                    here = p_base
+                    build_walled_chimney(here, on_right)
+
+            elif seg == "roof_blocker":
+                # Thin floor with a floating solid ceiling blocker offset 2-3 rows above, requiring a side/wrap jump around the lip.
+                if here.row + 6 > max_row - 2 or not (thin_4 or thin_2):
+                    continue
+                tf = thin_4[random.integers(len(thin_4))] if (thin_4 and random.random() < 0.7) else thin_2[0]
+                t_col = int(random.integers(3, COLUMNS - tf.width - 2))
+                t_way = 1 if (t_col >= here.column) else -1
+                p_thin = add_jump(here, here.row + 2, t_col, tf, t_way)
+                if p_thin is None:
+                    continue
+                side = int(random.choice((-1, 1)))
+                r_col = p_thin.column + side * int(random.choice((2, 3)))
+                r_col = max(1, min(COLUMNS - 5, r_col))
+                p_top = add_jump(p_thin, p_thin.row + 2, r_col, solid_4[random.integers(len(solid_4))], side)
+                if p_top is None:
+                    here = p_thin
+                    continue
+                # Follow up with a wrap or narrow jump off the top of the floating solid blocker.
+                here, way = p_top, side
+
+            elif seg == "wrap_ledge":
+                # Forced screen-wrap jumps across the left/right edges (like Stage 2 992px & 2144px).
+                wrap_way = -1 if here.column < COLUMNS // 2 else 1
+                # First hop near the edge if not already close.
+                for _ in range(int(random.integers(3, 6))):
+                    if here.row + 3 > max_row - 3:
+                        break
+                    up = 2 if here.floor.width == 1 else int(random.choice((2, 2, 3)))
+                    pool_f = thin_2 if (thin_2 and random.random() < 0.45) else solid_23
+                    floor = pool_f[random.integers(len(pool_f))]
+                    dist = int(random.integers(2, 4 if up <= 2 else 3))
+                    leave = here.end(wrap_way)
+                    land_col = (leave.column + wrap_way * dist) % COLUMNS
+                    col = land_col if wrap_way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        continue
+                    nxt = add_jump(here, here.row + up, col, floor, wrap_way)
+                    if nxt is not None:
+                        here = nxt
+                way = wrap_way
+
+            elif seg == "narrow_thin":
+                for _ in range(int(random.integers(2, 4))):
+                    if here.row + 3 > max_row - 3:
+                        break
+                    if random.random() < 0.5:
+                        way = -way
+                    up = int(random.choice((2, 2, 3)))
+                    floor = thin_2[random.integers(len(thin_2))] if thin_2 else solid_1[0]
+                    dist = int(random.integers(2, 4 if up <= 2 else 3))
+                    leave = here.end(way)
+                    land_col = (leave.column + way * dist) % COLUMNS
+                    col = land_col if way > 0 else land_col - floor.width + 1
+                    if col < 0 or col + floor.width > COLUMNS:
+                        way = -way
+                        leave = here.end(way)
+                        land_col = (leave.column + way * dist) % COLUMNS
+                        col = land_col if way > 0 else land_col - floor.width + 1
+                    nxt = add_jump(here, here.row + up, col, floor, way)
+                    if nxt is None:
+                        break
+                    here = nxt
+
+        if len(platforms) < 8 or here.row < min_row:
             continue
 
         if here.floor.width < 3 or here.floor.thin:

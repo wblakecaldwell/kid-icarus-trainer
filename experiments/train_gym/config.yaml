@@ -12,7 +12,7 @@ sticky_action_prob: 0.0     # optional probability of repeating the previous act
 arch: map                   # "map" (v1 legacy) or "map_v2" (compact residual conv + DeepSets for obs_version 2)
 view:
   style: two                # "two", "wide", "wide-full", or "map"
-  obs_version: 1            # 1: legacy 5-layer map + 6 scalars + sorted enemy list; 2: 10-layer spatial map + 10 scalars + entity set (7); 3: 12-layer map + entity set (9) with per-entity contact damage & live enemy HP
+  obs_version: 1            # 1: legacy 5-layer map + 6 scalars + sorted enemy list; 2: 10-layer spatial map + 10 scalars + entity set (7); 3: 12-layer map + entity set (9) with per-entity contact damage & live enemy HP; 4: 13-layer map (+recent dwell trail) + 18 scalars (+short-term progress/stall/hit/action memory) + entity set (11, +ax/ay acceleration)
   enemies: false            # map view v1 only: list of 12 nearest enemies beside the map
   enemy_kinds: 2            # map view v1 only: 2 adds switches for noses (106) and hearts (107)
   start_door: solid         # map view only: closed start door on Stage 1 renders as solid wall.
@@ -107,6 +107,7 @@ kinds:
   alcove: 0                  # 3-screen climbs with dead-end decoy pockets, walled thin-floor alcoves, and 1-block step-ups
   marathon: 0                # 5-6 screen marathon climbs blending solid-floor corridors, open-air climbs, wrap jumps, and narrow upper ledges
   pillars: 0                 # 3-4 screen precision climbs with 1-block solid/thin stepping stones, vertical pillars, and walled overhang breakouts
+  breakout: 0                # 3-4 screen climbs with walled thick-ceiling corner chimneys, floating roof blockers, and upper wrap ledges
 
 starts:
   true_start_share: 0.5     # share of attempts that begin where the level begins; the rest begin on a later floor
@@ -140,6 +141,7 @@ ppo:
   gamma: 0.995
   gae_lambda: 0.95
   clip_range: 0.2
+  target_kl: 0.0            # optional KL early-stopping threshold (e.g. 0.015); 0.0 disables
   ent_coef: 0.01
   bc_init: ""               # optional path to a BC-pretrained weights file to initialize policy before PPO
   critic_warmup_rollouts: 0 # optional number of initial rollouts where only the value head trains (for BC-init runs)

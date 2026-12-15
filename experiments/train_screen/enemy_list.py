@@ -92,6 +92,7 @@ def numbers(now, before, version=1):
 
 ENTITY_FEATURES_V2 = 7
 ENTITY_FEATURES_V3 = 9
+ENTITY_FEATURES_V4 = 11    # entities_v3 (0..8) + per-entity relative acceleration (ax, ay)
 DAMAGE_TABLE_PTR = 0x7F58  # 2-byte little-endian pointer to active world's 16-byte enemy contact damage table
 HP_TABLE_OFFSET = 0x20     # initial enemy HP table sits 0x20 bytes before the contact damage table in cartridge RAM
 DAMAGE_NORM_MAX = 4.0      # normalize contact damage by 4 (1 dmg -> 0.25, 2 dmg -> 0.50, 4+ -> 1.0)
@@ -215,6 +216,47 @@ def entities_v3(now, before, combat_stats=None):
             out[place, 6] = 1.0
             if combat_stats and base in combat_stats:
                 out[place, 7], out[place, 8] = combat_stats[base]
+    return out
+
+
+def enemy_velocities(now, before):
+    """Return {base: (kind, vx_px, vy_px)} for tracked entities present in both `now` and `before`."""
+    if not before:
+        return {}
+    vels = {}
+    for base, (kind, across, down) in now.items():
+        if base in before and before[base][0] == kind:
+            vels[base] = (kind, _gap(across, before[base][1]), down - before[base][2])
+    return vels
+
+
+def entities_v4(now, before, vel_before=None, combat_stats=None):
+    """Stage-agnostic permutation-invariant entity array of shape (MOST, 11) in [-1, 1].
+
+    Columns 0..8 match entities_v3 exactly; columns 9..10 append normalized per-entity
+    acceleration (ax/4, ay/4) so Pit can read curved trajectories (e.g. swooping fliers).
+    """
+    out = np.zeros((MOST, ENTITY_FEATURES_V4), np.float32)
+    nearest = sorted(now.items(), key=lambda item: max(abs(item[1][1]), abs(item[1][2])))[:MOST]
+    for place, (base, (kind, across, down)) in enumerate(nearest):
+        out[place, 0] = 1.0
+        out[place, 1] = np.clip(across / 128.0, -1.0, 1.0)
+        out[place, 2] = np.clip(down / 120.0, -1.0, 1.0)
+        vx_px = vy_px = None
+        if before and base in before and before[base][0] == kind:
+            vx_px = _gap(across, before[base][1])
+            vy_px = down - before[base][2]
+            out[place, 3] = np.clip(vx_px / 8.0, -1.0, 1.0)
+            out[place, 4] = np.clip(vy_px / 8.0, -1.0, 1.0)
+        if kind == HEART:
+            out[place, 5] = 1.0
+        else:
+            out[place, 6] = 1.0
+            if combat_stats and base in combat_stats:
+                out[place, 7], out[place, 8] = combat_stats[base]
+            if vx_px is not None and vel_before and base in vel_before and vel_before[base][0] == kind:
+                out[place, 9] = np.clip((vx_px - vel_before[base][1]) / 4.0, -1.0, 1.0)
+                out[place, 10] = np.clip((vy_px - vel_before[base][2]) / 4.0, -1.0, 1.0)
     return out
 
 
