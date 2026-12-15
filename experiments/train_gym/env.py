@@ -34,7 +34,7 @@ from experiments.fake_levels import gym_maker, gym_prove, level as levels, nose_
 from experiments.fake_levels.generate import standing_altitude
 from experiments.train_gym.pool import POOLS, pool_names
 from experiments.train_gym.pay import CLEARED, ENDS, Pay, platform_under
-from experiments.train_screen.env import (CLEAN_ACTIONS, FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS,
+from experiments.train_screen.env import (CLEAN_ACTIONS, CLEAN_ACTIONS_V2, FAR_COLUMNS, FAR_ROWS, FULL_CHOICES, FULL_WIDTH, MOST_BLOCK_ROWS,
                                           NEAR_AND_FAR, NEAR_SHAPES, ScreenEnv, map_spaces)
 from src import state as states
 from src.emulator import Emulator
@@ -121,8 +121,8 @@ class ReadyStarts:
 class GymEnv(ScreenEnv):
     def __init__(self, config):
         gym.Env.__init__(self)
-        if (config["view"]["style"] not in NEAR_AND_FAR and config["view"]["style"] != "map") or config["buttons"] not in ("full", "clean"):
-            raise SystemExit(f"the gym is built for the views {', '.join(NEAR_AND_FAR)} and map, and buttons 'full' or 'clean'")
+        if (config["view"]["style"] not in NEAR_AND_FAR and config["view"]["style"] != "map") or config["buttons"] not in ("full", "clean", "clean_v2"):
+            raise SystemExit(f"the gym is built for the views {', '.join(NEAR_AND_FAR)} and map, and buttons 'full', 'clean', or 'clean_v2'")
         self.config = config
         self.emulator = Emulator()
         self.plain_step = self.emulator.step  # kept apart: the video recorders wrap emulator.step to film every frame
@@ -144,6 +144,17 @@ class GymEnv(ScreenEnv):
         self.made = {}   # the levels made so far in this process, so each is made once
         self.emulator.load(self.layout)   # the first world's enemy bytes, as the game holds them (log run 100)
         self.world_enemies = [levels._peek(self.emulator, address, WORLD_SCREENS) for address in levels.ENEMY_TABLES]
+        self.layout_w3 = None
+        self.world3_enemies = None
+        if float(config.get("world3", {}).get("share", 0.0)) > 0.0:
+            # Capture World 3 (Skyworld) Cart RAM layout snapshot + 41-screen Skyworld enemy tables once per worker.
+            self.emulator.close()
+            self.emulator = Emulator()
+            self.plain_step = self.emulator.step
+            levels.to_layout_w3(self.emulator)
+            self.layout_w3 = self.emulator.save()
+            self.world3_enemies = [levels._peek(self.emulator, addr, levels.W3_WORLD_SCREENS) for addr in levels.W3_ENEMY_TABLES]
+            self.emulator.load(self.layout)
         self.map_view = config["view"]["style"] == "map"
         self.buttons_mode = config["buttons"]
         self.two, self.full_buttons = not self.map_view, (self.buttons_mode == "full")
@@ -155,7 +166,12 @@ class GymEnv(ScreenEnv):
             "near": gym.spaces.Box(0, 255, (seen * 3, *NEAR_SHAPES[config["view"]["style"]]), np.uint8),
             "far": gym.spaces.Box(0, 255, (seen + 1, FAR_ROWS, FAR_COLUMNS), np.uint8),  # the last layer is "been here"
             "numbers": gym.spaces.Box(0.0, 1.0, (2,), np.float32)})
-        self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS)) if self.buttons_mode == "clean" else gym.spaces.MultiDiscrete(FULL_CHOICES)
+        if self.buttons_mode == "clean_v2":
+            self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS_V2))
+        elif self.buttons_mode == "clean":
+            self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS))
+        else:
+            self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
 
     def reset(self, *, seed=None, options=None):
         """Begin an attempt. options may fix the "kind", the "seed" and the "start" (a place in the level's list of floors)."""
@@ -170,12 +186,20 @@ class GymEnv(ScreenEnv):
         if self.real:
             return self._reset_real(options)
         self.battle = self._battle(options)
+        w3_share = float(self.config.get("world3", {}).get("share", 0.0))
+        if "world3" in options:
+            self.world3 = bool(options["world3"])
+        else:
+            self.world3 = (not self.battle) and w3_share > 0.0 and bool(self.np_random.random() < w3_share)
         battle = self.config.get("battle", {})
         if self.battle and not options.get("kind"):
             arenas = [kind for kind in battle["kinds"] if kind in self.pool]
             kind = arenas[self.np_random.integers(len(arenas))]
         else:
             kind = options.get("kind") or self.kinds[self.np_random.choice(len(self.kinds), p=self.shares)]
+        if self.world3 and "world3" not in options and w3_share < 1.0 and kind in ("thin-floors", "everything"):
+            # Keep 1x1 thin-floor crouch-drop levels in World 1 during mixed training so World 3's 1x1 solid translation never alters drop physics.
+            self.world3 = False
         lines = self.pool[kind]
         if "seed" in options:
             line = next(line for line in lines if line["seed"] == options["seed"])
@@ -185,11 +209,14 @@ class GymEnv(ScreenEnv):
         if key not in self.made:
             self.made[key] = proven_level(line)
         level = self.made[key]
-        start = options.get("start")
-        if start is None:
-            later = range(1, len(level.floors) - 1)   # not the first floor, and not the one the door stands on
-            part_way = len(later) > 0 and self.np_random.random() >= self.config["starts"]["true_start_share"]
-            start = int(self.np_random.choice(later)) if part_way else 0
+        if self.world3:
+            start = 0
+        else:
+            start = options.get("start")
+            if start is None:
+                later = range(1, len(level.floors) - 1)   # not the first floor, and not the one the door stands on
+                part_way = len(later) > 0 and self.np_random.random() >= self.config["starts"]["true_start_share"]
+                start = int(self.np_random.choice(later)) if part_way else 0
         reached, frame = self._put_him_at(level, line, start)
         self._enemies(level, dict(options, enemies=True) if self.battle else options)
         if start and not reached:
@@ -204,7 +231,7 @@ class GymEnv(ScreenEnv):
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
         self.pay = Pay(level, self.pay_settings(), self.reading, reached)
-        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads this level's blocks afresh
+        self.blocks_stage = self.raw_blocks = self.last_seen = self.enemies_before = None   # the map view reads this level's blocks afresh
         self.decoy_doors = []
         self._decoy_hit = set()
         self.pending_pickup = None
@@ -227,7 +254,10 @@ class GymEnv(ScreenEnv):
         settings = self.config["reward"]
         if self.battle:
             settings = dict(settings, per_platform=0.0, door=0.0, door_hp_bonus=0.0,
+                            door_no_hit_bonus=0.0,
                             per_kill=self.config["battle"]["per_kill"], kills_paid_per_floor=10 ** 6)
+        elif not getattr(self, "enemies_on", False) and settings.get("door_no_hit_bonus", 0.0):
+            settings = dict(settings, door_no_hit_bonus=0.0)
         return settings
 
     def _battle(self, options):
@@ -257,76 +287,113 @@ class GymEnv(ScreenEnv):
         self.hearts, self.hearts_before = 0, self._heart_count()
         if not on:
             return
-        sources = [screen for screen in range(WORLD_SCREENS) if screen not in NO_ENEMY_SOURCES
-                   and any(table[screen] for table in self.world_enemies)]
-        if getattr(self, "battle", False):
-            sources = list(self.config["battle"]["sources"])
-            chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
-            rows = [[table[screen] for screen in chosen] for table in self.world_enemies]
-        else:
-            swarm_share = float(self.config.get("enemies", {}).get("swarm_share", 0.0))
+        en_cfg = self.config.get("enemies", {})
+        if getattr(self, "world3", False) and self.world3_enemies is not None:
+            w3_t = self.world3_enemies
+            w3_sources = [s for s in range(levels.W3_WORLD_SCREENS) if any(tbl[s] for tbl in w3_t)]
+            swarm_share = float(en_cfg.get("swarm_share", 0.0))
             if swarm_share > 0.0 and self.np_random.random() < swarm_share:
-                # Dual-slot swarm synthesis: pair an active Slot-A spawner (tables 0-1) with an active
-                # Slot-B spawner (tables 2-3) from world-1 enemy tables on every screen (~2x density).
-                # Biased by swarm_focus_share toward the high-attrition pairs:
-                #   Flier(8/10)+Snake(2), Reaper(13)+Flier(8/10), Reaper(13)+Snake(2).
-                t0, t1, t2, t3 = self.world_enemies
-                slot_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s]]
-                slot_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s]]
-                flier_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s] in (8, 10)]
-                reaper_a = [(t0[s], t1[s]) for s in range(WORLD_SCREENS) if t0[s] == 13]
-                snake_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s] == 2]
-                reaper_b = [(t2[s], t3[s]) for s in range(WORLD_SCREENS) if t2[s] == 13]
-                focus_pairs = [
-                    (a, b) for a, b in (
-                        (flier_a, snake_b),
-                        (flier_a, reaper_b),
-                        (reaper_a, snake_b),
-                    ) if a and b
-                ]
-                focus_share = float(self.config.get("enemies", {}).get("swarm_focus_share", 0.75))
+                slot_a = [(w3_t[0][s], w3_t[1][s]) for s in range(levels.W3_WORLD_SCREENS) if w3_t[0][s]]
+                slot_b = [(w3_t[2][s], w3_t[3][s]) for s in range(levels.W3_WORLD_SCREENS) if w3_t[2][s]]
                 rows = [[], [], [], []]
                 for _ in range(level.screens):
-                    if focus_pairs and self.np_random.random() < focus_share:
-                        pool_a, pool_b = focus_pairs[int(self.np_random.integers(len(focus_pairs)))]
-                    else:
-                        pool_a, pool_b = slot_a, slot_b
-                    a0, a1 = pool_a[int(self.np_random.integers(len(pool_a)))]
-                    b0, b1 = pool_b[int(self.np_random.integers(len(pool_b)))]
-                    rows[0].append(a0)
-                    rows[1].append(a1)
-                    rows[2].append(b0)
-                    rows[3].append(b1)
+                    a0, a1 = slot_a[int(self.np_random.integers(len(slot_a)))]
+                    b0, b1 = slot_b[int(self.np_random.integers(len(slot_b)))]
+                    rows[0].append(a0); rows[1].append(a1); rows[2].append(b0); rows[3].append(b1)
             else:
-                heavy_share = float(self.config.get("enemies", {}).get("heavy_share", 0.0))
-                if heavy_share > 0.0:
-                    heavy_sources = list(self.config.get("enemies", {}).get("heavy_sources")
-                                         or self.config.get("battle", {}).get("sources", sources))
-                    chosen = [
-                        int(self.np_random.choice(heavy_sources if self.np_random.random() < heavy_share else sources))
-                        for _ in range(level.screens)
-                    ]
-                else:
-                    chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+                chosen = [int(self.np_random.choice(w3_sources)) for _ in range(level.screens)]
+                rows = [[tbl[s] for s in chosen] for tbl in w3_t]
+            for address, values in zip(levels.W3_ENEMY_TABLES, rows):
+                levels._poke(self.emulator, address, values + [0] * (levels.W3_STAGE_LIST_ROOM - level.screens))
+        else:
+            if en_cfg.get("all_underworld_sources", False):
+                # Sample across all 46 valid Underworld screens spanning 1-1 (0..11), 1-2 (12..25), and 1-3 (26..45),
+                # including Reaper/Blue-Flier/Nettler/Mcgoo waves that NO_ENEMY_SOURCES excluded on flat probes.
+                sources = [screen for screen in range(46) if any(table[screen] for table in self.world_enemies)]
+            else:
+                sources = [screen for screen in range(WORLD_SCREENS) if screen not in NO_ENEMY_SOURCES
+                           and any(table[screen] for table in self.world_enemies)]
+            if getattr(self, "battle", False):
+                sources = list(self.config["battle"]["sources"])
+                chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
                 rows = [[table[screen] for screen in chosen] for table in self.world_enemies]
-        for address, values in zip(levels.ENEMY_TABLES, rows):
-            levels._poke(self.emulator, address, values + [0] * (levels.STAGE_LIST_ROOM - level.screens))
+            else:
+                swarm_share = float(en_cfg.get("swarm_share", 0.0))
+                if swarm_share > 0.0 and self.np_random.random() < swarm_share:
+                    # Dual-slot swarm synthesis: pair an active Slot-A spawner (tables 0-1) with an active
+                    # Slot-B spawner (tables 2-3) from world-1 enemy tables on every screen (~2x density).
+                    # Biased by swarm_focus_share toward the high-attrition pairs:
+                    #   Flier(8/10)+Snake(2), Reaper(13)+Flier(8/10), Reaper(13)+Snake(2), Flier(10)+Mcgoo(3).
+                    t0, t1, t2, t3 = self.world_enemies
+                    n_scr = 46 if en_cfg.get("all_underworld_sources", False) else WORLD_SCREENS
+                    slot_a = [(t0[s], t1[s]) for s in range(n_scr) if t0[s]]
+                    slot_b = [(t2[s], t3[s]) for s in range(n_scr) if t2[s]]
+                    flier_a = [(t0[s], t1[s]) for s in range(n_scr) if t0[s] in (8, 10)]
+                    reaper_a = [(t0[s], t1[s]) for s in range(n_scr) if t0[s] == 13]
+                    snake_b = [(t2[s], t3[s]) for s in range(n_scr) if t2[s] == 2]
+                    reaper_b = [(t2[s], t3[s]) for s in range(n_scr) if t2[s] == 13]
+                    focus_pairs = [
+                        (a, b) for a, b in (
+                            (flier_a, snake_b),
+                            (flier_a, reaper_b),
+                            (reaper_a, snake_b),
+                        ) if a and b
+                    ]
+                    focus_share = float(en_cfg.get("swarm_focus_share", 0.75))
+                    rows = [[], [], [], []]
+                    for _ in range(level.screens):
+                        if focus_pairs and self.np_random.random() < focus_share:
+                            pool_a, pool_b = focus_pairs[int(self.np_random.integers(len(focus_pairs)))]
+                        else:
+                            pool_a, pool_b = slot_a, slot_b
+                        a0, a1 = pool_a[int(self.np_random.integers(len(pool_a)))]
+                        b0, b1 = pool_b[int(self.np_random.integers(len(pool_b)))]
+                        rows[0].append(a0)
+                        rows[1].append(a1)
+                        rows[2].append(b0)
+                        rows[3].append(b1)
+                else:
+                    heavy_share = float(en_cfg.get("heavy_share", 0.0))
+                    if heavy_share > 0.0:
+                        heavy_sources = list(en_cfg.get("heavy_sources")
+                                             or self.config.get("battle", {}).get("sources", sources))
+                        chosen = [
+                            int(self.np_random.choice(heavy_sources if self.np_random.random() < heavy_share else sources))
+                            for _ in range(level.screens)
+                        ]
+                    else:
+                        chosen = [int(self.np_random.choice(sources)) for _ in range(level.screens)]
+                    rows = [[table[screen] for screen in chosen] for table in self.world_enemies]
+            for address, values in zip(levels.ENEMY_TABLES, rows):
+                levels._poke(self.emulator, address, values + [0] * (levels.STAGE_LIST_ROOM - level.screens))
         full = self.config["reward"]["full_health"]
-        en_cfg = self.config.get("enemies", {})
         if not getattr(self, "battle", False):
-            short_range = en_cfg.get("short_climb_health_range") or []
-            short_max_screens = int(en_cfg.get("short_climb_max_screens", 2))
-            if len(short_range) == 2 and level.screens <= short_max_screens:
-                lo = max(1, min(int(short_range[0]), full))
-                hi = max(lo, min(int(short_range[1]), full))
-                health = int(self.np_random.integers(lo, hi + 1))
+            full_hp_share = float(en_cfg.get("full_hp_share", 0.0))
+            if full_hp_share > 0.0 and self.np_random.random() < full_hp_share:
+                # Keep real-stage starting HP (5..7, weighted toward full HP 7) in-distribution alongside low-HP drills.
+                hi_choices = [max(1, full - 2), max(1, full - 1), full, full]
+                health = int(hi_choices[int(self.np_random.integers(len(hi_choices)))])
                 self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
             else:
-                lowest = int(en_cfg.get("lowest_health", full))
-                if lowest < full:
-                    lowest = max(1, min(lowest, full))
-                    health = int(self.np_random.integers(lowest, full + 1))
+                short_range = en_cfg.get("short_climb_health_range") or []
+                short_max_screens = int(en_cfg.get("short_climb_max_screens", 2))
+                long_range = en_cfg.get("long_climb_health_range") or []
+                if len(short_range) == 2 and level.screens <= short_max_screens:
+                    lo = max(1, min(int(short_range[0]), full))
+                    hi = max(lo, min(int(short_range[1]), full))
+                    health = int(self.np_random.integers(lo, hi + 1))
                     self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+                elif len(long_range) == 2:
+                    lo = max(1, min(int(long_range[0]), full))
+                    hi = max(lo, min(int(long_range[1]), full))
+                    health = int(self.np_random.integers(lo, hi + 1))
+                    self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
+                else:
+                    lowest = int(en_cfg.get("lowest_health", full))
+                    if lowest < full:
+                        lowest = max(1, min(lowest, full))
+                        health = int(self.np_random.integers(lowest, full + 1))
+                        self.emulator._data.memory.assign(states.constant("address_health"), "|u1", health)
 
     def _place_decoy_doors(self, level, reached):
         """Optionally place 1..max_count non-exit decoy doors in the map view on mid-stage floors.
@@ -435,6 +502,12 @@ class GymEnv(ScreenEnv):
         stands on it, then a moment with no buttons. If that leaves him anywhere else, he gets the true start.
         With ready-made starts (ready.py) the game is loaded at those moments and not played to them; it ends the same.
         """
+        if getattr(self, "world3", False) and self.layout_w3 is not None:
+            self.emulator.load(self.layout_w3)
+            screens = gym_maker.to_screens_w3(level)
+            levels.install_w3(self.emulator, screens, enemies=False)
+            self.plain_step((), levels.W3_LEAD_IN)
+            return 0, levels.W3_LEAD_IN
         ready_made = self.ready_of.get(line["kind"])
         ready = ready_made.of(line) if ready_made and not getattr(self, "battle", False) else None
         if ready:
@@ -524,7 +597,7 @@ class GymEnv(ScreenEnv):
         self._item_before = (0, 248)
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
-        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the real stage's blocks
+        self.blocks_stage = self.raw_blocks = self.last_seen = self.enemies_before = None   # the map view reads the real stage's blocks
         self.pay = Pay(self.level, dict(self.config["reward"], per_platform=0.0, door=real["cleared"]), self.reading)
         self.first_up = self.best_up = self.altitude(self.reading)
         self.heights_paid = self.since_progress = 0
@@ -611,6 +684,7 @@ class GymEnv(ScreenEnv):
         self.stood = np.zeros((MOST_BLOCK_ROWS, FULL_WIDTH // self.config["reward"]["block_pixels"]), bool)
         self._mark_block()
         self.blocks, self.blocks_stage = nose_room.blocks(self.emulator, self.room_layout, False), self.reading.stage
+        self.raw_blocks = None
         self.last_seen = self.enemies_before = None
         self.pay = Pay(lobby, dict(self.config["reward"], per_platform=0.0, door=0.0, door_hp_bonus=0.0,
                                    per_kill=room["per_kill"], kills_paid_per_floor=10 ** 6), self.reading)

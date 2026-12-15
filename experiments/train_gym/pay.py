@@ -109,6 +109,9 @@ class Pay:
                 full = max(1, int(self.settings.get("full_health", 7)))
                 hp = min(max(int(before.health), 0), full)
                 door_pay += hp_bonus * (hp / full)
+            no_hit_bonus = float(self.settings.get("door_no_hit_bonus", 0.0))
+            if no_hit_bonus > 0.0 and self.health_lost == 0:
+                door_pay += no_hit_bonus
             return reward + door_pay
         lost = before.health - reading.health
         if 0 < lost <= self.settings["full_health"]:

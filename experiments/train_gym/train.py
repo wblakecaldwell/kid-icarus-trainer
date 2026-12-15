@@ -157,9 +157,13 @@ class Progress(BaseCallback):
 
 
 def widening(start, envs):
-    """Return True when the saved model has narrower observation inputs than `envs`
-    (either legacy v1 enemy-list widening or v2 -> v3 map/entity widening)."""
+    """Return True when the saved model has narrower observation inputs or fewer discrete actions than `envs`
+    (covers v1 enemy-list widening, v2->v3->v4->v5 observation widening, and clean->clean_v2 action widening)."""
     saved = PPO.load(start, device="cpu")
+    old_act = getattr(saved, "action_space", None)
+    new_act = getattr(envs, "action_space", None)
+    if (hasattr(old_act, "n") and hasattr(new_act, "n") and new_act.n > old_act.n):
+        return True
     old_spaces = getattr(saved.observation_space, "spaces", None)
     new_spaces = getattr(envs.observation_space, "spaces", None)
     if old_spaces is None or new_spaces is None:
@@ -174,12 +178,15 @@ def widening(start, envs):
 
 
 def widen(model, saved):
-    """Losslessly transfer weights from a narrower observation model into a wider one.
+    """Losslessly transfer weights from a narrower observation/action model into a wider one.
 
     Every tensor of identical shape is copied verbatim. Any input-widened Linear (dim=2, dim 1 grows)
     or Conv2d (dim=4, input channels dim 1 grows, same kernel size) keeps its existing weights and
     zero-initializes the newly added input columns/channels so the widened network reproduces the
     source policy's exact action distribution and value predictions before new training begins.
+    When widening discrete actions (e.g. clean 19 -> clean_v2 20), existing action_net rows keep
+    their exact weights/biases and newly added action rows initialize to weight=0, bias=-12.0 so
+    existing action logits and probabilities remain lossless.
     """
     import torch
     from experiments.train_screen import enemy_list
@@ -200,6 +207,14 @@ def widen(model, saved):
               and new[name].shape[2:] == value.shape[2:] and new[name].shape[1] > value.shape[1]):
             grown = torch.zeros_like(new[name])
             grown[:, :value.shape[1], :, :] = value
+            new[name] = grown
+        elif name.endswith("action_net.weight") and value.dim() == 2 and new[name].shape[1] == value.shape[1] and new[name].shape[0] > value.shape[0]:
+            grown = torch.zeros_like(new[name])
+            grown[:value.shape[0], :] = value
+            new[name] = grown
+        elif name.endswith("action_net.bias") and value.dim() == 1 and new[name].shape[0] > value.shape[0]:
+            grown = torch.full_like(new[name], -12.0)
+            grown[:value.shape[0]] = value
             new[name] = grown
         else:
             raise ValueError(f"{name} changed shape from {tuple(value.shape)} to {tuple(new[name].shape)}")

@@ -2430,6 +2430,62 @@ def to_screens(level, door=True):
     return out
 
 
+def to_screens_w3(level, door=True):
+    """Translate a procedural gym Level into World 3 (Skyworld) piece IDs for level.install_w3().
+
+    Maps thin floors to Skyworld clouds (pieces 0x02..0x05), solid platforms/walls to Skyworld
+    bricks (0x17, 0x0E, 0x0C, 0x16, 0x0D), and the exit door to World 3 exit door piece 0x10.
+    """
+    out = [[] for _ in range(level.screens + 1)]
+
+    def add_piece(row_up, col, piece_id, colour=1):
+        if row_up < 0 or row_up >= level.screens * ROWS or not (0 <= col < COLUMNS):
+            return
+        out[row_up // ROWS].append(Piece(ROWS - 1 - row_up % ROWS, col, piece_id, colour))
+
+    for platform in list(level.scenery) + [p for p in level.platforms if door or p.floor is not EXIT_DOOR]:
+        fl = platform.floor
+        r, c = platform.row, platform.column
+        if fl is EXIT_DOOR:
+            add_piece(r, c, 0x10, 0)
+            continue
+        if fl.block < 0x40:
+            continue  # skip decorative World-1 scenery
+        w, h = fl.width, fl.height
+        if fl.thin and h == 1:
+            if w == 8:
+                add_piece(r, c, 0x05, 1)
+            elif w == 4:
+                add_piece(r, c, 0x04, 1)
+            elif w == 3:
+                add_piece(r, c, 0x03, 1)
+            elif w == 2:
+                add_piece(r, c, 0x02, 1)
+            else:
+                # World 3 has no 1x1 cloud; place 1x1 solid sky-brick to preserve exact 1-block collision footprint.
+                add_piece(r, c, 0x17, 1)
+        else:
+            if (w, h) == (4, 4):
+                add_piece(r, c, 0x0D, 1)
+            elif (w, h) == (2, 4):
+                add_piece(r, c, 0x16, 1)
+            elif (w, h) == (1, 4):
+                add_piece(r, c, 0x0C, 1)
+            elif (w, h) == (8, 1):
+                add_piece(r, c, 0x0E, 1)
+                add_piece(r, (c + 4) % COLUMNS, 0x0E, 1)
+            elif (w, h) == (4, 2):
+                add_piece(r, c, 0x0E, 1)
+                add_piece(r - 1, c, 0x0E, 1)
+            elif (w, h) == (4, 1):
+                add_piece(r, c, 0x0E, 1)
+            else:
+                for dr in range(h):
+                    for dc in range(w):
+                        add_piece(r - dr, c + dc, 0x17, 1)
+    return out
+
+
 def picture(level):
     """The level as text, top first: # is a floor that holds him, = a thin floor, D the exit door, S the block he begins
     on, W a wall and p scenery he passes in front of."""

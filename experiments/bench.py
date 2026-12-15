@@ -1,20 +1,21 @@
-"""Unified benchmark, automated failure diagnostics, and ledger writer.
+"""Unified 2-tier multi-stage benchmark, automated failure diagnostics, composite scorer, and ledger writer.
 
 Evaluates any saved run/checkpoint across:
   1. Held-out gym (test-1) without enemies
-  2. Held-out gym (test-1) with enemies
-  3. Made-up nose rooms at random health (1..7)
-  4. Real Stage 1 (blind zero-shot): standard + D-007 noisy (random start wait + 5% bumps)
-  5. Real Stage 2 (blind zero-shot): standard + D-007 noisy
+  2. Held-out gym (test-1) with enemies (full HP)
+  3. Hard low-HP gym diagnostic (test-1 with enemies at capped 2-3 HP)
+  4. Made-up nose rooms at random health (1..7)
+  5. Real Stage 1-1 (blind zero-shot): standard + D-007 noisy
+  6. Real Stage 1-2 (blind zero-shot): standard + D-007 noisy
+  7. Multi-stage blind exam: Real Stages 1-3, 1-4 (Fortress), 2-1 (Overworld), 3-1 (Skyworld)
 
-Outputs a clean summary + automated failure diagnostics (death-height histogram,
-side-room deaths, top killers, stall zones) and appends a structured record to
-experiments/ledger.jsonl.
+Outputs a clean summary + automated failure diagnostics + normalized 0-100 weakest-link composite
+score + No-Collapse promotion guardrail, and appends a structured record to experiments/ledger.jsonl.
 
 Usage (from repo/):
     venv/bin/python -m experiments.bench RUN [copy=model] [seed=100]
-        [stage_attempts=50] [noisy_attempts=50] [gym_each=50] [nose_attempts=50]
-        [workers=12] [hypothesis="..."] [finding="..."] [--quick] [--no-ledger]
+        [stage_attempts=50] [noisy_attempts=50] [extra_attempts=20] [gym_each=50] [nose_attempts=50]
+        [workers=12] [hypothesis="..."] [finding="..."] [--screen | --quick] [--no-ledger]
 """
 
 from collections import Counter
@@ -167,6 +168,8 @@ def _eval_stage_chunk(args):
                 "died_in_side_room": died_in_side_room,
                 "hits": int(ended_summary.get("hits", 0)),
                 "steps": int(ended_summary.get("steps", 0)),
+                "unique_rooms": int(ended_summary.get("unique_rooms", 0)),
+                "eggplant_cursed": bool(ended_summary.get("eggplant_cursed", False)),
             })
     finally:
         env.close()
@@ -188,7 +191,7 @@ def _summarize_stage(records):
         elif r["outcome"] == "stalled":
             stall_bins[label] += 1
     p90_idx = min(n - 1, int(0.9 * n))
-    return {
+    out = {
         "attempts": n,
         "clears": outcomes["cleared"],
         "clear_rate": round(outcomes["cleared"] / max(1, n), 4),
@@ -203,17 +206,35 @@ def _summarize_stage(records):
         "top_killers": dict(killers.most_common(5)),
         "top_stall_bins": dict(stall_bins.most_common(3)),
     }
+    rooms = [r.get("unique_rooms", 0) for r in records]
+    if any(rooms):
+        out["mean_unique_rooms"] = round(sum(rooms) / max(1, n), 2)
+        out["max_unique_rooms"] = max(rooms)
+        out["cursed_runs"] = sum(1 for r in records if r.get("eggplant_cursed"))
+    return out
 
 
 def _eval_gym_kind(args):
-    """Run one gym level kind in one worker process."""
+    """Run one gym level kind in one worker process (supports optional capped low-HP health_range)."""
     import torch
     from stable_baselines3 import PPO
     from experiments.train_gym.env import GymEnv
 
     torch.set_num_threads(1)
-    run_dir, model_path, pool, kind, each, seed, enemies = args
+    if len(args) == 7:
+        run_dir, model_path, pool, kind, each, seed, enemies = args
+        health_range = None
+    else:
+        run_dir, model_path, pool, kind, each, seed, enemies, health_range = args
     saved = yaml.safe_load((Path(run_dir) / "config.yaml").read_text())
+    enemies_cfg = {"share": 0.0, "lowest_health": saved["reward"]["full_health"], "heavy_share": 0.0}
+    if health_range is not None:
+        enemies_cfg.update({
+            "short_climb_max_screens": 3,
+            "short_climb_health_range": list(health_range),
+            "long_climb_health_range": list(health_range),
+            "all_underworld_sources": True,
+        })
     config = dict(
         saved,
         pool=pool,
@@ -223,7 +244,8 @@ def _eval_gym_kind(args):
         real_stage={"share": 0.0},
         nose_room={"share": 0.0},
         battle={"share": 0.0},
-        enemies={"share": 0.0, "lowest_health": saved["reward"]["full_health"], "heavy_share": 0.0},
+        world3={"share": 0.0},
+        enemies=enemies_cfg,
         decoy_doors={"share": 0.0},
         pickups={"share": 0.0},
     )
@@ -270,6 +292,7 @@ def _eval_nose_chunk(args):
         nose_room=nose_cfg,
         real_stage={"share": 0.0},
         battle={"share": 0.0},
+        world3={"share": 0.0},
         starts=dict(saved["starts"], true_start_share=1.0),
         reward=dict(saved["reward"], end_at_first_hit=False),
     )
@@ -305,8 +328,84 @@ def _split_chunks(items, n_chunks):
     return [items[i::n_chunks] for i in range(n_chunks)]
 
 
+def compute_scores(metrics):
+    """Compute normalized 0-100 per-axis scores and a weakest-link composite score (0-100)."""
+    def _s1(s):
+        return min(100.0, 50.0 * min(1.0, s["median_px"] / 2635.0) + 50.0 * min(1.0, s["clear_rate"] / 0.30))
+
+    def _s2(s):
+        return min(100.0, 60.0 * min(1.0, s["median_px"] / 3115.0) + 20.0 * min(1.0, s["p90_px"] / 3115.0)
+                   + 20.0 * min(1.0, s["clear_rate"] / 0.10))
+
+    def _climb(s, target_px):
+        return min(100.0, 65.0 * min(1.0, s["median_px"] / target_px) + 20.0 * min(1.0, s["p90_px"] / target_px)
+                   + 15.0 * min(1.0, s["clear_rate"] / 0.10))
+
+    def _fortress(s):
+        rooms = s.get("mean_unique_rooms", 1.0 + s["median_px"] / 240.0)
+        return min(100.0, 100.0 * min(1.0, max(0.0, rooms - 1.0) / 7.0))
+
+    scores = {
+        "stage1": round(_s1(metrics["stage1"]), 2),
+        "stage1_noisy": round(_s1(metrics["stage1_noisy"]), 2),
+        "stage2": round(_s2(metrics["stage2"]), 2),
+        "stage2_noisy": round(_s2(metrics["stage2_noisy"]), 2),
+        "gym_no_enemies": round(100.0 * metrics["gym_no_enemies"]["rate"], 2),
+        "gym_enemies": round(100.0 * metrics["gym_enemies"]["rate"], 2),
+        "nose_room_random_hp": round(100.0 * metrics["nose_room_random_hp"]["rate"], 2),
+    }
+    if "gym_low_hp" in metrics:
+        scores["gym_low_hp"] = round(100.0 * metrics["gym_low_hp"]["rate"], 2)
+        gym_blend = 0.25 * scores["gym_no_enemies"] + 0.25 * scores["gym_enemies"] + 0.50 * scores["gym_low_hp"]
+    else:
+        gym_blend = 0.50 * scores["gym_no_enemies"] + 0.50 * scores["gym_enemies"]
+
+    ext_scores = []
+    if "stage1_3" in metrics:
+        scores["stage1_3"] = round(_climb(metrics["stage1_3"], 4560.0), 2)
+        ext_scores.append(scores["stage1_3"])
+    if "stage1_4" in metrics:
+        scores["stage1_4"] = round(_fortress(metrics["stage1_4"]), 2)
+        ext_scores.append(scores["stage1_4"])
+    if "stage2_1" in metrics:
+        scores["stage2_1"] = round(_climb(metrics["stage2_1"], 6400.0), 2)
+        ext_scores.append(scores["stage2_1"])
+    if "stage3_1" in metrics:
+        scores["stage3_1"] = round(_climb(metrics["stage3_1"], 2400.0), 2)
+        ext_scores.append(scores["stage3_1"])
+
+    core = [scores["stage1"], scores["stage1_noisy"], scores["stage2"], scores["stage2_noisy"],
+            gym_blend, scores["nose_room_random_hp"]]
+    weakest_blind = min(scores["stage1"], scores["stage1_noisy"], scores["stage2"], scores["stage2_noisy"])
+    if ext_scores:
+        ext_mean = sum(ext_scores) / len(ext_scores)
+        composite = 0.55 * (sum(core) / len(core)) + 0.25 * weakest_blind + 0.20 * ext_mean
+    else:
+        composite = 0.70 * (sum(core) / len(core)) + 0.30 * weakest_blind
+    return scores, round(composite, 2)
+
+
+def check_promotion(candidate_metrics, champion_metrics, max_drop_frac=0.15):
+    """No-Collapse promotion guardrail: promote iff composite improves with no >15% cliff collapse on any stage."""
+    cand_scores, cand_comp = compute_scores(candidate_metrics)
+    champ_scores, champ_comp = compute_scores(champion_metrics)
+    reasons = []
+    if cand_comp <= champ_comp:
+        reasons.append(f"composite {cand_comp:.2f} <= champion {champ_comp:.2f}")
+    for key, champ_val in champ_scores.items():
+        if key not in cand_scores or champ_val < 5.0:
+            continue
+        cand_val = cand_scores[key]
+        floor = champ_val * (1.0 - max_drop_frac) - 1.5
+        if cand_val < floor:
+            drop_pct = 100.0 * (champ_val - cand_val) / max(1e-6, champ_val)
+            reasons.append(f"{key} collapsed {champ_val:.1f} -> {cand_val:.1f} (-{drop_pct:.1f}%)")
+    return (len(reasons) == 0), reasons
+
+
 def benchmark(run_ref, copy="model", seed=DEFAULT_SEED, stage_attempts=50, noisy_attempts=50,
-              gym_each=50, nose_attempts=50, workers=DEFAULT_WORKERS):
+              extra_attempts=20, gym_each=50, nose_attempts=50, workers=DEFAULT_WORKERS,
+              include_extra_stages=True):
     run_dir = find_run(str(run_ref))
     model_path = run_dir / f"{copy}.zip"
     if not model_path.exists():
@@ -321,24 +420,40 @@ def benchmark(run_ref, copy="model", seed=DEFAULT_SEED, stage_attempts=50, noisy
     pool_kinds = [k for k in KINDS if k in kinds_in(pool)]
 
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        # 1 & 2. Held-out gym (without & with enemies)
+        # 1, 2 & 3. Held-out gym: no enemies, full-HP enemies, and hard low-HP [2, 3] enemies
         gym_no_futs = [ex.submit(_eval_gym_kind, (str(run_dir), str(model_path), pool, k, gym_each, seed, False)) for k in pool_kinds]
         gym_en_futs = [ex.submit(_eval_gym_kind, (str(run_dir), str(model_path), pool, k, gym_each, seed, True)) for k in pool_kinds]
+        gym_lo_futs = [ex.submit(_eval_gym_kind, (str(run_dir), str(model_path), pool, k, gym_each, seed, True, [2, 3])) for k in pool_kinds]
 
-        # 3. Nose rooms (random health 1..7)
+        # 4. Nose rooms (random health 1..7)
         nose_seeds = [1_000_000 + i for i in range(nose_attempts)]
         nose_futs = [ex.submit(_eval_nose_chunk, (str(run_dir), str(model_path), ch)) for ch in _split_chunks(nose_seeds, min(workers, 8))]
 
-        # 4 & 5. Real Stage 1 & Stage 2 (standard + D-007 noisy)
+        # 5 & 6. Real Stage 1-1 & Stage 1-2 (standard + D-007 noisy)
         s1_seeds = [seed + i for i in range(stage_attempts)]
         s1_noisy_seeds = [seed + 10_000 + i for i in range(noisy_attempts)]
         s2_seeds = [seed + 20_000 + i for i in range(stage_attempts)]
         s2_noisy_seeds = [seed + 30_000 + i for i in range(noisy_attempts)]
 
-        s1_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), 1, ch, False)) for ch in _split_chunks(s1_seeds, workers)]
-        s1n_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), 1, ch, True)) for ch in _split_chunks(s1_noisy_seeds, workers)]
-        s2_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), 2, ch, False)) for ch in _split_chunks(s2_seeds, workers)]
-        s2n_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), 2, ch, True)) for ch in _split_chunks(s2_noisy_seeds, workers)]
+        s1_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), "1-1", ch, False)) for ch in _split_chunks(s1_seeds, workers)]
+        s1n_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), "1-1", ch, True)) for ch in _split_chunks(s1_noisy_seeds, workers)]
+        s2_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), "1-2", ch, False)) for ch in _split_chunks(s2_seeds, workers)]
+        s2n_futs = [ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), "1-2", ch, True)) for ch in _split_chunks(s2_noisy_seeds, workers)]
+
+        # 7. Multi-stage blind exam: 1-3, 1-4 (Fortress), 2-1 (Overworld), 3-1 (Skyworld)
+        extra_futs = {}
+        if include_extra_stages and extra_attempts > 0:
+            for key, st_spec, offset in [
+                ("stage1_3", "1-3", 40_000),
+                ("stage1_4", "1-4", 50_000),
+                ("stage2_1", "2-1", 60_000),
+                ("stage3_1", "3-1", 70_000),
+            ]:
+                ex_seeds = [seed + offset + i for i in range(extra_attempts)]
+                extra_futs[key] = [
+                    ex.submit(_eval_stage_chunk, (str(run_dir), str(model_path), st_spec, ch, False))
+                    for ch in _split_chunks(ex_seeds, min(workers, len(ex_seeds)))
+                ]
 
         def collect_gym(futs):
             by_kind = {}
@@ -361,6 +476,7 @@ def benchmark(run_ref, copy="model", seed=DEFAULT_SEED, stage_attempts=50, noisy
 
         gym_no = collect_gym(gym_no_futs)
         gym_en = collect_gym(gym_en_futs)
+        gym_lo = collect_gym(gym_lo_futs)
 
         nc = nak = nk = nhl = ntot = 0
         nsec = 0.0
@@ -385,37 +501,65 @@ def benchmark(run_ref, copy="model", seed=DEFAULT_SEED, stage_attempts=50, noisy
         s1n_recs = [r for f in s1n_futs for r in f.result()]
         s2_recs = [r for f in s2_futs for r in f.result()]
         s2n_recs = [r for f in s2n_futs for r in f.result()]
+        extra_summary = {
+            key: _summarize_stage([r for f in futs for r in f.result()])
+            for key, futs in extra_futs.items()
+        }
 
     elapsed = round(time.time() - t0, 1)
     metrics = {
         "gym_no_enemies": gym_no,
         "gym_enemies": gym_en,
+        "gym_low_hp": gym_lo,
         "nose_room_random_hp": nose,
         "stage1": _summarize_stage(s1_recs),
         "stage1_noisy": _summarize_stage(s1n_recs),
         "stage2": _summarize_stage(s2_recs),
         "stage2_noisy": _summarize_stage(s2n_recs),
+        **extra_summary,
         "eval_seconds": elapsed,
     }
+    scores, composite = compute_scores(metrics)
+    metrics["scores"] = scores
+    metrics["composite_score"] = composite
     return run_dir, saved, metrics
 
 
 def print_report(run_name, copy, metrics):
     g0, ge, nr = metrics["gym_no_enemies"], metrics["gym_enemies"], metrics["nose_room_random_hp"]
-    print(f"\n=== BENCHMARK: {run_name} / {copy} ({metrics['eval_seconds']}s) ===")
+    print(f"\n=== BENCHMARK: {run_name} / {copy} ({metrics['eval_seconds']}s) | COMPOSITE={metrics.get('composite_score', 0.0):.2f}/100 ===")
     print(f"  Gym test-1 (no enemies): {g0['cleared']}/{g0['total']} ({g0['rate']*100:.1f}%)")
     print(f"  Gym test-1 (enemies):    {ge['cleared']}/{ge['total']} ({ge['rate']*100:.1f}%)  hp_lost={ge['mean_health_lost']}  kills={ge['mean_kills']}")
+    if "gym_low_hp" in metrics:
+        gl = metrics["gym_low_hp"]
+        print(f"  Gym test-1 (low HP 2-3): {gl['cleared']}/{gl['total']} ({gl['rate']*100:.1f}%)  hp_lost={gl['mean_health_lost']}  kills={gl['mean_kills']}")
     print(f"  Nose room (rand hp 1-7): {nr['cleared']}/{nr['total']} ({nr['rate']*100:.1f}%)  all8={nr['all_killed']}  mean_kills={nr['mean_kills']}")
-    for label, key in [("Stage 1 (blind)", "stage1"), ("Stage 1 (D-007 noisy)", "stage1_noisy"),
-                       ("Stage 2 (blind)", "stage2"), ("Stage 2 (D-007 noisy)", "stage2_noisy")]:
+    stage_rows = [
+        ("Stage 1-1 (blind)", "stage1"),
+        ("Stage 1-1 (D-007)", "stage1_noisy"),
+        ("Stage 1-2 (blind)", "stage2"),
+        ("Stage 1-2 (D-007)", "stage2_noisy"),
+        ("Stage 1-3 (blind)", "stage1_3"),
+        ("Fortress 1-4 (blind)", "stage1_4"),
+        ("World 2-1 (blind)", "stage2_1"),
+        ("World 3-1 (blind)", "stage3_1"),
+    ]
+    for label, key in stage_rows:
+        if key not in metrics:
+            continue
         s = metrics[key]
+        extra = ""
+        if "mean_unique_rooms" in s:
+            extra = f"  rooms={s['mean_unique_rooms']:.2f} (max={s['max_unique_rooms']}, cursed={s['cursed_runs']})"
         print(f"  {label:22s}: clears={s['clears']}/{s['attempts']} ({s['clear_rate']*100:.1f}%)  "
               f"median={s['median_px']}px  p90={s['p90_px']}px  max={s['max_px']}px  "
-              f"side_room_deaths={s['died_in_side_room']}/{s['entered_side_room']}")
+              f"sr_deaths={s['died_in_side_room']}/{s['entered_side_room']}{extra}")
         if s["top_death_bins"]:
             print(f"      death bins: {s['top_death_bins']}  killers: {s['top_killers']}")
         if s["top_stall_bins"]:
             print(f"      stall bins: {s['top_stall_bins']}")
+    if "scores" in metrics:
+        print(f"  Scores (0-100): {metrics['scores']}")
 
 
 def read_train_stats(run_dir, copy="model"):
@@ -486,27 +630,39 @@ def main():
     copy = kv.get("copy", "model")
     seed = int(kv.get("seed", DEFAULT_SEED))
     workers = int(kv.get("workers", DEFAULT_WORKERS))
-    if "--quick" in flags:
-        stage_attempts = int(kv.get("stage_attempts", 20))
-        noisy_attempts = int(kv.get("noisy_attempts", 20))
-        gym_each = int(kv.get("gym_each", 15))
+    if "--screen" in flags or "--quick" in flags:
+        stage_attempts = int(kv.get("stage_attempts", 15))
+        noisy_attempts = int(kv.get("noisy_attempts", 10))
+        extra_attempts = int(kv.get("extra_attempts", 10))
+        gym_each = int(kv.get("gym_each", 20))
         nose_attempts = int(kv.get("nose_attempts", 20))
     else:
         stage_attempts = int(kv.get("stage_attempts", 50))
         noisy_attempts = int(kv.get("noisy_attempts", 50))
+        extra_attempts = int(kv.get("extra_attempts", 20))
         gym_each = int(kv.get("gym_each", 50))
         nose_attempts = int(kv.get("nose_attempts", 50))
 
+    include_extra = "--legacy-stages" not in flags
     run_dir, saved, metrics = benchmark(
         run_ref, copy=copy, seed=seed, stage_attempts=stage_attempts,
-        noisy_attempts=noisy_attempts, gym_each=gym_each,
-        nose_attempts=nose_attempts, workers=workers,
+        noisy_attempts=noisy_attempts, extra_attempts=extra_attempts, gym_each=gym_each,
+        nose_attempts=nose_attempts, workers=workers, include_extra_stages=include_extra,
     )
     print_report(run_dir.name, copy, metrics)
 
-    out_json = run_dir / f"bench-{copy}-seed{seed}.json"
+    suffix = "-screen" if ("--screen" in flags or "--quick" in flags) else ""
+    out_json = run_dir / f"bench-{copy}-seed{seed}{suffix}.json"
     out_json.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     print(f"  wrote {out_json}")
+
+    if "champion" in kv:
+        champ_path = Path(kv["champion"])
+        if champ_path.exists():
+            champ_metrics = json.loads(champ_path.read_text(encoding="utf-8"))
+            ok, reasons = check_promotion(metrics, champ_metrics)
+            print(f"  Promotion vs {champ_path.name}: {'PROMOTE' if ok else 'HOLD'} "
+                  + ("" if ok else f"({'; '.join(reasons)})"))
 
     if "--no-ledger" not in flags:
         hypothesis = kv.get("hypothesis", "").strip()

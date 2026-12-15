@@ -147,6 +147,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -301,6 +311,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -378,6 +398,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -454,6 +484,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -529,6 +569,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -583,6 +633,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -624,6 +684,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-3
   made: '2026-12-09'
   for: training
@@ -662,6 +732,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-4
   made: '2026-12-09'
   for: training
@@ -698,6 +778,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-5
   made: '2026-12-09'
   for: training
@@ -733,6 +823,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-6
   made: '2026-12-09'
   for: training
@@ -767,6 +867,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-7
   made: '2026-12-09'
   for: training
@@ -799,6 +909,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-8
   made: '2026-12-09'
   for: training
@@ -827,6 +947,16 @@ pools:
   - 075-v4_cool_unify
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle
 - name: composite-9
   made: '2026-12-14'
   for: training
@@ -837,3 +967,21 @@ pools:
   used_by:
   - 076-v4_breakout_unify
   - 077-v4_ent_balanced
+- name: composite-10
+  made: '2026-12-14'
+  for: training
+  seeds:
+    breakout:
+    - 120
+    - 420
+  used_by:
+  - 078-v5_lowhp_uworld
+  - 079-v5_balanced_push
+  - 080-v5_bimodal_hp
+  - 081-v5_skyworld_sliceA
+  - 082-v5_pillars_lowhp_push
+  - 083-v5_sharpshooter_combat
+  - 084-v5_clean_footing_sky
+  - 085-v5_soup_sky_reaper
+  - 086-v5_nohit_fullhp_dodge
+  - 087-v5_sharpshooter_sky_battle

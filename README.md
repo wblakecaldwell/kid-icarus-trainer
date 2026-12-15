@@ -61,3 +61,7 @@ venv/bin/python -m experiments.bench 34 copy=model_at_30_minutes seed=100 --no-l
 venv/bin/python -m experiments.render_video single 34 copy=model_at_30_minutes stage=1 seed=100 view=both
 venv/bin/python -m experiments.render_video h2h 34 41 copy_a=model_at_30_minutes copy_b=model_at_210_minutes stage=1 seed=100
 ```
+
+## Disclaimer
+
+This is an independent, non-commercial reinforcement learning research project and is not affiliated with, endorsed by, or sponsored by Nintendo Co., Ltd. *Kid Icarus*, *NES*, and related names and characters are trademarks and copyrights of Nintendo. This repository does not include or distribute any game ROMs, savestates, or copyrighted game assets; users must supply their own legally obtained ROM.

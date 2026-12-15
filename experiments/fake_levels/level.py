@@ -130,3 +130,49 @@ def begin(emulator, screens, **options):
     to_layout(emulator)
     install(emulator, screens, **options)
     emulator.step((), PLAY_BEGINS - LAYOUT_ARRIVES)
+
+
+# World 3 (Skyworld, area 0x00A0=6) Cart RAM layout constants (indexed in docs/full_game_rom_index.md).
+W3_STAGE_LIST = 0x7755
+W3_STAGE_LIST_ROOM = 12
+W3_SCREENS = 0x7000
+W3_SCREENS_END = 0x76F0
+W3_ENEMY_TABLES = (0x77E7, 0x7821, 0x785B, 0x7895)
+W3_WORLD_SCREENS = 41
+W3_LAYOUT_ARRIVES = 472
+W3_LEAD_IN = 60
+
+
+def to_layout_w3(emulator):
+    """From power-on to the frame at which World 3 (Skyworld) Cart RAM layout is loaded and not yet drawn."""
+    if emulator.frame:
+        raise ValueError("the game must be at power-on")
+    for buttons, frames in (((), 400), (("START",), 4), ((), 60)):
+        emulator.step(buttons, frames)
+    emulator._data.memory.assign(0x00A0, "|u1", 6)
+    emulator._data.memory.assign(0x0130, "|u1", 0)
+    emulator.step(("START",), 4)
+    for _ in range(4):
+        emulator.step((), 1)
+        emulator._data.memory.assign(0x00A0, "|u1", 6)
+        emulator._data.memory.assign(0x0130, "|u1", 0)
+
+
+def install_w3(emulator, screens, enemies=False):
+    """Write procedural gym screens over World 3 (3-1) in Cart RAM at W3_LAYOUT_ARRIVES."""
+    if len(screens) > W3_STAGE_LIST_ROOM:
+        raise ValueError(f"{len(screens)} screens exceeds World 3 list room {W3_STAGE_LIST_ROOM}")
+    blob, pointers = bytearray(), []
+    for pieces in screens:
+        pointers.append(W3_SCREENS + len(blob))
+        blob += screen_bytes(pieces, colour=2)
+    if W3_SCREENS + len(blob) > W3_SCREENS_END:
+        raise ValueError(f"World 3 screens need {len(blob)} bytes, max {W3_SCREENS_END - W3_SCREENS}")
+    _poke(emulator, W3_SCREENS, blob)
+    listed = b"".join(pointer.to_bytes(2, "little") for pointer in pointers) + b"\xff\xff"
+    _poke(emulator, W3_STAGE_LIST, listed)
+    if not enemies:
+        for table in W3_ENEMY_TABLES:
+            _poke(emulator, table, [0] * W3_STAGE_LIST_ROOM)
+        end_of_list = W3_STAGE_LIST + len(listed) - 2
+        _poke(emulator, DOORS, end_of_list.to_bytes(2, "little"))

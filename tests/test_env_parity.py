@@ -484,6 +484,15 @@ class TestObsV3WrapFixPaySwarmAndMarathon(unittest.TestCase):
         p_low = Pay(lvl, {"door": 5.0, "door_hp_bonus": 3.5, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, low_before)
         self.assertAlmostEqual(p_low.after(cleared), 6.0, places=5)
 
+        # Flawless-climb no-hit bonus: paid when health_lost == 0, forfeited after any hit.
+        p_clean = Pay(lvl, {"door": 5.0, "door_hp_bonus": 3.5, "door_no_hit_bonus": 5.0, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, start)
+        self.assertAlmostEqual(p_clean.after(cleared), 13.5, places=5)
+
+        p_hit = Pay(lvl, {"door": 5.0, "door_hp_bonus": 3.5, "door_no_hit_bonus": 5.0, "per_platform": 1.0, "per_health_point_lost": 2.1, "full_health": 7}, start)
+        hurt = states.GameState(health=6, x=100, y=170, height=120, status=states.PLAYING, stage=0)
+        p_hit.after(hurt)
+        self.assertAlmostEqual(p_hit.after(cleared), 5.0 + 3.5 * (6.0 / 7.0), places=5)
+
     def test_swarm_focus_pairs_and_short_vs_long_hp_ranges(self):
         from experiments.fake_levels import level as levels
         from experiments.train_gym.env import GymEnv
@@ -698,6 +707,246 @@ class TestObsV4TemporalMemory(unittest.TestCase):
                 self.assertEqual(robs2["numbers"].shape, (18,))
             finally:
                 renv.close()
+
+
+class TestObsV5FullGameAndGuardrails(unittest.TestCase):
+    """Verify obs_version 5, clean_v2, non-wrapping conv safety, lossless 077->v5 widening,
+    capped low-HP gym, multi-stage blind parity (1-1..3-1), and No-Collapse promotion guardrail."""
+
+    def test_obs_v5_lossless_widening_from_077_and_clean_v2(self):
+        import numpy as np
+        import torch
+        from stable_baselines3 import PPO
+        from experiments.record_video import map_picture
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_gym.map_network import MapExtractorV2
+        from experiments.train_gym.train import widen, widening
+        from experiments.train_screen.env import CLEAN_ACTIONS, CLEAN_ACTIONS_V2
+
+        self.assertEqual(len(CLEAN_ACTIONS), 19)
+        self.assertEqual(len(CLEAN_ACTIONS_V2), 20)
+        self.assertEqual(CLEAN_ACTIONS_V2[:19], CLEAN_ACTIONS)
+        self.assertEqual(CLEAN_ACTIONS_V2[19], ("UP",))
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean"
+        cfg["arch"] = "map_v2"
+        cfg["kinds"] = {"flat": 1}
+        cfg["view"] = {"style": "map", "obs_version": 5, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["nose_room"] = dict(cfg["nose_room"], share=0.0)
+
+        genv = GymEnv(cfg)
+        try:
+            obs0, _ = genv.reset(seed=0, options={"kind": "flat", "start": 0, "enemies": True})
+            self.assertEqual(obs0["map"].shape, (16, 18, 16))
+            self.assertEqual(obs0["numbers"].shape, (22,))
+            self.assertEqual(obs0["entities"].shape, (12, 17))
+            self.assertEqual(float(obs0["numbers"][18]), 0.0)   # goal_dx
+            self.assertEqual(float(obs0["numbers"][19]), 1.0)   # goal_dy
+            self.assertEqual(float(obs0["numbers"][20]), 1.0)   # wraps_horizontally
+            self.assertEqual(float(obs0["numbers"][21]), -1.0)  # not eggplant-cursed
+
+            obs_n = obs0
+            for _ in range(8):
+                obs_n, _, done, trunc, _ = genv.step(9)
+                if done or trunc:
+                    break
+            pic = map_picture(obs_n)
+            self.assertEqual(pic.ndim, 3)
+
+            model_v5 = PPO("MultiInputPolicy", genv, device="cpu", policy_kwargs={"features_extractor_class": MapExtractorV2})
+            self.assertLess(sum(p.numel() for p in model_v5.policy.parameters()), 600_000)
+
+            src_v4 = REPO / "experiments" / "train_gym" / "runs" / "077-v4_ent_balanced" / "model.zip"
+            if src_v4.exists():
+                self.assertTrue(widening(src_v4, genv))
+                saved_v4 = PPO.load(src_v4, device="cpu")
+                widen(model_v5, saved_v4)
+                obs_v4 = {"map": obs_n["map"][:13], "numbers": obs_n["numbers"][:18], "entities": obs_n["entities"][:, :11]}
+                with torch.no_grad():
+                    t_v4, _ = saved_v4.policy.obs_to_tensor(obs_v4)
+                    t_v5, _ = model_v5.policy.obs_to_tensor(obs_n)
+                    d_v4 = saved_v4.policy.get_distribution(t_v4).distribution.logits
+                    d_v5 = model_v5.policy.get_distribution(t_v5).distribution.logits
+                    val_v4 = saved_v4.policy.predict_values(t_v4)
+                    val_v5 = model_v5.policy.predict_values(t_v5)
+                self.assertLess(float((d_v4 - d_v5).abs().max()), 1e-5)
+                self.assertLess(float((val_v4 - val_v5).abs().max()), 1e-5)
+        finally:
+            genv.close()
+
+        # Also verify clean -> clean_v2 action + obs widening equivalence on actions 0..18.
+        cfg_v2 = dict(cfg, buttons="clean_v2")
+        genv2 = GymEnv(cfg_v2)
+        try:
+            self.assertEqual(genv2.action_space.n, 20)
+            self.assertEqual(genv2.held(19), ("UP",))
+            obs_a, _ = genv2.reset(seed=0, options={"kind": "flat", "start": 0, "enemies": False})
+            model_v5_act20 = PPO("MultiInputPolicy", genv2, device="cpu", policy_kwargs={"features_extractor_class": MapExtractorV2})
+            src_v4 = REPO / "experiments" / "train_gym" / "runs" / "077-v4_ent_balanced" / "model.zip"
+            if src_v4.exists():
+                self.assertTrue(widening(src_v4, genv2))
+                saved_v4 = PPO.load(src_v4, device="cpu")
+                widen(model_v5_act20, saved_v4)
+                obs_v4 = {"map": obs_a["map"][:13], "numbers": obs_a["numbers"][:18], "entities": obs_a["entities"][:, :11]}
+                with torch.no_grad():
+                    t_v4, _ = saved_v4.policy.obs_to_tensor(obs_v4)
+                    t_v5, _ = model_v5_act20.policy.obs_to_tensor(obs_a)
+                    d_v4 = saved_v4.policy.get_distribution(t_v4).distribution.logits
+                    d_v5 = model_v5_act20.policy.get_distribution(t_v5).distribution.logits
+                    val_v4 = saved_v4.policy.predict_values(t_v4)
+                    val_v5 = model_v5_act20.policy.predict_values(t_v5)
+                self.assertLess(float((d_v4 - d_v5[:, :19]).abs().max()), 1e-5)
+                self.assertLess(float((val_v4 - val_v5).abs().max()), 1e-5)
+                self.assertLess(float(d_v5[0, 19]), -10.0)
+        finally:
+            genv2.close()
+
+    def test_non_wrapping_conv_padding_safety(self):
+        import torch
+        from experiments.train_gym.map_network import WrapConvStride
+
+        conv = WrapConvStride(1, 1, stride=1)
+        with torch.no_grad():
+            conv.conv.weight.fill_(1.0)
+            conv.conv.bias.zero_()
+            x = torch.zeros(2, 1, 5, 16)
+            x[:, :, 2, 15] = 1.0  # impulse on right edge column 15
+            wraps = torch.tensor([True, False])
+            out = conv(x, wraps=wraps)
+        # Sample 0 wraps: impulse on col 15 leaks to col 0.
+        self.assertGreater(float(out[0, 0, 2, 0]), 0.5)
+        # Sample 1 does NOT wrap: col 0 stays strictly 0.0.
+        self.assertAlmostEqual(float(out[1, 0, 2, 0]), 0.0, places=6)
+
+    def test_capped_low_hp_gym_and_all_underworld_sources(self):
+        from experiments.train_gym.env import GymEnv
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1+composite-3"
+        cfg["buttons"] = "clean_v2"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 5, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"flat": 1, "endurance": 1}
+        cfg["starts"] = {"true_start_share": 1.0, "settle_frames": 20}
+        cfg["enemies"] = {
+            "share": 1.0,
+            "lowest_health": 2,
+            "short_climb_max_screens": 3,
+            "short_climb_health_range": [2, 3],
+            "long_climb_health_range": [2, 4],
+            "all_underworld_sources": True,
+        }
+        env = GymEnv(cfg)
+        try:
+            short_hps, long_hps = set(), set()
+            for s in range(12):
+                env.reset(seed=s, options={"kind": "flat", "start": 0, "enemies": True})
+                short_hps.add(env.reading.health)
+            for s in range(12):
+                env.reset(seed=100 + s, options={"kind": "endurance", "start": 0, "enemies": True})
+                long_hps.add(env.reading.health)
+            self.assertTrue(all(2 <= h <= 3 for h in short_hps), f"short HPs out of [2, 3]: {sorted(short_hps)}")
+            self.assertTrue(all(2 <= h <= 4 for h in long_hps), f"long HPs out of [2, 4]: {sorted(long_hps)}")
+        finally:
+            env.close()
+
+    def test_multistage_blind_parity_and_promotion_guardrail(self):
+        from experiments.bench import check_promotion, compute_scores
+        from experiments.play_real import stage_env
+
+        cfg = {
+            "view": {"style": "map", "obs_version": 5, "enemies": False, "enemy_kinds": 2, "start_door": "solid"},
+            "frames_seen": 3,
+            "buttons": "clean_v2",
+            "frames_per_step": 4,
+        }
+        for stage, expected_wraps, expected_gdx, expected_gdy in [
+            ("1-1", 1.0, 0.0, 1.0),
+            ("1-3", 1.0, 0.0, 1.0),
+            ("1-4", -1.0, None, None),
+            ("2-1", -1.0, 1.0, 0.0),
+            ("3-1", 1.0, 0.0, 1.0),
+        ]:
+            env, _ = stage_env(dict(cfg, judge_stage=stage))
+            try:
+                obs, _ = env.reset(seed=100)
+                self.assertEqual(obs["map"].shape, (16, 18, 16))
+                self.assertEqual(obs["numbers"].shape, (22,))
+                self.assertEqual(obs["entities"].shape, (12, 17))
+                self.assertGreater(float(obs["map"][:3].sum()), 5.0, f"{stage} map terrain should not be blank")
+                self.assertEqual(float(obs["numbers"][20]), expected_wraps, f"{stage} wraps_horizontally mismatch")
+                if expected_gdx is not None:
+                    self.assertEqual(float(obs["numbers"][18]), expected_gdx)
+                    self.assertEqual(float(obs["numbers"][19]), expected_gdy)
+                obs2, _, _, _, _ = env.step(2)  # RIGHT
+                self.assertEqual(obs2["map"].shape, (16, 18, 16))
+            finally:
+                env.close()
+
+        # Verify No-Collapse promotion guardrail: improves composite & no >15% drop -> PROMOTE; single-stage cliff -> HOLD.
+        base = {
+            "gym_no_enemies": {"rate": 0.90}, "gym_enemies": {"rate": 0.90}, "gym_low_hp": {"rate": 0.80},
+            "nose_room_random_hp": {"rate": 0.90},
+            "stage1": {"median_px": 1900, "p90_px": 2600, "clear_rate": 0.10},
+            "stage1_noisy": {"median_px": 1800, "p90_px": 2400, "clear_rate": 0.04},
+            "stage2": {"median_px": 1100, "p90_px": 1600, "clear_rate": 0.0},
+            "stage2_noisy": {"median_px": 900, "p90_px": 1500, "clear_rate": 0.0},
+            "stage1_3": {"median_px": 900, "p90_px": 1500, "clear_rate": 0.0},
+            "stage1_4": {"median_px": 240, "p90_px": 480, "clear_rate": 0.0, "mean_unique_rooms": 2.0},
+            "stage2_1": {"median_px": 400, "p90_px": 800, "clear_rate": 0.0},
+            "stage3_1": {"median_px": 700, "p90_px": 1200, "clear_rate": 0.0},
+        }
+        better = {**base, "stage1": {"median_px": 2100, "p90_px": 2680, "clear_rate": 0.16}}
+        ok, reasons = check_promotion(better, base)
+        self.assertTrue(ok, f"expected PROMOTE, got reasons={reasons}")
+
+        collapsed = {**better, "stage2": {"median_px": 500, "p90_px": 800, "clear_rate": 0.0}}
+        ok_c, reasons_c = check_promotion(collapsed, base)
+        self.assertFalse(ok_c)
+        self.assertTrue(any("stage2 collapsed" in r for r in reasons_c))
+        _, comp = compute_scores(better)
+        self.assertGreater(comp, 0.0)
+        self.assertLessEqual(comp, 100.0)
+
+    def test_world3_skyworld_slice_a_gym_and_bimodal_hp(self):
+        from experiments.train_gym.env import GymEnv
+
+        cfg = yaml.safe_load((REPO / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg["pool"] = "test-1"
+        cfg["buttons"] = "clean_v2"
+        cfg["arch"] = "map_v2"
+        cfg["view"] = {"style": "map", "obs_version": 5, "start_door": "solid", "enemies": False, "enemy_kinds": 2}
+        cfg["kinds"] = {"thin-floors": 1}
+        cfg["starts"] = {"true_start_share": 1.0, "settle_frames": 20}
+        cfg["world3"] = {"share": 1.0}
+        cfg["enemies"] = {
+            "share": 1.0,
+            "lowest_health": 2,
+            "short_climb_max_screens": 3,
+            "short_climb_health_range": [2, 3],
+            "long_climb_health_range": [2, 4],
+            "full_hp_share": 0.5,
+        }
+        env = GymEnv(cfg)
+        try:
+            hps = set()
+            for s in range(12):
+                obs, _ = env.reset(seed=s)
+                self.assertEqual(obs["map"].shape, (16, 18, 16))
+                self.assertEqual(obs["numbers"].shape, (22,))
+                self.assertEqual(obs["entities"].shape, (12, 17))
+                # Confirm emulator is genuinely in World 3 (0x012F == 2) and terrain is non-blank.
+                self.assertEqual(int(env.emulator.memory()[0][0x12F]), 2)
+                self.assertGreater(float(obs["map"][:2].sum()), 5.0)
+                hps.add(env.reading.health)
+                obs2, _, _, _, _ = env.step(6)  # ("RIGHT", "A")
+                self.assertEqual(obs2["map"].shape, (16, 18, 16))
+            self.assertTrue(any(h <= 3 for h in hps), f"expected low HP in bimodal sample, got {sorted(hps)}")
+            self.assertTrue(any(h >= 5 for h in hps), f"expected high/full HP in bimodal sample, got {sorted(hps)}")
+        finally:
+            env.close()
 
 
 if __name__ == "__main__":

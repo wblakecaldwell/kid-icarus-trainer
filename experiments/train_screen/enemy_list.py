@@ -53,7 +53,13 @@ def _gap(a, b):
     return (int(a) - int(b) + 128) % 256 - 128
 
 
-def enemies(memory):
+def _dx(a, b, wraps=True):
+    if wraps:
+        return _gap(a, b)
+    return int(a) - int(b)
+
+
+def enemies(memory, wraps=True):
     """{entry: (kind, across gap, down gap)} of every enemy in the table."""
     pit_y, pit_x = memory[0x720], memory[0x723]
     found = {}
@@ -61,8 +67,8 @@ def enemies(memory):
         kind = memory[base + 1]
         if base in NOT_ENEMIES or memory[base] in EMPTY or kind >= 128:
             continue
-        # across wraps round, as the stage does; down does not: the screen does not wrap (a gap of -156 is above him)
-        found[base] = (kind, _gap(memory[base + 3], pit_x), int(memory[base]) - (int(pit_y) - 4))
+        # across wraps round in vertical worlds, and stays linear in horizontal/fortress rooms.
+        found[base] = (kind, _dx(memory[base + 3], pit_x, wraps=wraps), int(memory[base]) - (int(pit_y) - 4))
     return found
 
 
@@ -93,10 +99,120 @@ def numbers(now, before, version=1):
 ENTITY_FEATURES_V2 = 7
 ENTITY_FEATURES_V3 = 9
 ENTITY_FEATURES_V4 = 11    # entities_v3 (0..8) + per-entity relative acceleration (ax, ay)
+ENTITY_FEATURES_V5 = 17    # entities_v4 (0..10) + 5 universal behavior traits (fly, ground, summoner, proj, curse/special) + family_id_norm
 DAMAGE_TABLE_PTR = 0x7F58  # 2-byte little-endian pointer to active world's 16-byte enemy contact damage table
-HP_TABLE_OFFSET = 0x20     # initial enemy HP table sits 0x20 bytes before the contact damage table in cartridge RAM
+HP_TABLE_OFFSET = 0x20     # initial enemy HP table sits 0x20 bytes before the contact damage table in W1/W3 Cart RAM
+FORTRESS_HP_OFFSET = 0x22  # in Fortresses (0x7243), initial HP table sits at 0x7221 (ptr - 0x22)
+W2_DAMAGE_PTR = 0xBEB4     # World 2 Overworld tables live in PRG Bank 2 (outside Cart RAM 0x6000..0x7FFF)
+W2_HP_TABLE = bytes([1, 2, 1, 1, 2, 3, 1, 0, 2, 10, 2, 1, 1, 10, 1, 1])
+W2_DMG_TABLE = bytes([1, 2, 1, 1, 3, 1, 1, 0, 1, 3, 1, 1, 1, 2, 1, 255])
 DAMAGE_NORM_MAX = 4.0      # normalize contact damage by 4 (1 dmg -> 0.25, 2 dmg -> 0.50, 4+ -> 1.0)
 HP_NORM_MAX = 10.0         # normalize live enemy HP by 10 (1 HP -> 0.1, 2 HP -> 0.2, 10 HP -> 1.0)
+
+# Universal enemy behavior trait lookup by (env_kind, family 0..15):
+# (flying_wall_phasing, ground_crawler, summoner_spawner, projectile_hazard, curse_or_special)
+# env_kind in ("w1", "w2", "w3", "fortress"). Indexed from full_game_rom_index.md.
+_TRAITS_W1 = {
+    0: (0.0, 0.0, 0.0, 1.0, 0.0),  # projectile / effect
+    1: (1.0, 0.0, 0.0, 0.0, 0.0),  # Reapette / flying attacker
+    2: (0.0, 1.0, 0.0, 0.0, 0.0),  # Shemum (blue snake)
+    3: (0.0, 1.0, 0.0, 1.0, 0.0),  # Mcgoo (lava/floor shooter)
+    4: (1.0, 0.0, 0.0, 0.0, 0.0),  # flier
+    5: (0.0, 1.0, 0.0, 0.0, 0.0),  # Nettler (wall crawler)
+    6: (1.0, 0.0, 0.0, 0.0, 0.0),  # Monoeye (flying wave)
+    7: (0.0, 1.0, 0.0, 0.0, 0.0),  # Komayto (patrol)
+    8: (1.0, 0.0, 0.0, 0.0, 0.0),  # Red Flier / swooper
+    9: (0.0, 0.0, 0.0, 0.0, 1.0),  # Heavy special
+    10: (1.0, 0.0, 0.0, 0.0, 0.0), # Blue Flier / fast swooper
+    11: (0.0, 0.0, 0.0, 0.0, 1.0), # Heavy special
+    12: (0.0, 0.0, 0.0, 0.0, 1.0), # Heavy special
+    13: (0.0, 1.0, 1.0, 0.0, 1.0), # Reaper (summons Reapettes)
+    14: (1.0, 0.0, 0.0, 0.0, 0.0), # Reapette (summoned flyer)
+    15: (0.0, 1.0, 0.0, 0.0, 1.0), # Pluton / special
+}
+_TRAITS_W2 = {
+    0: (0.0, 0.0, 0.0, 1.0, 0.0),  # projectile / fire
+    1: (1.0, 0.0, 0.0, 1.0, 0.0),  # flying hazard
+    2: (0.0, 1.0, 0.0, 0.0, 0.0),  # ground crawler
+    3: (0.0, 1.0, 0.0, 1.0, 0.0),  # ground shooter / Octos
+    4: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying swooper
+    5: (0.0, 1.0, 0.0, 0.0, 0.0),  # ground hopper
+    6: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying wave
+    7: (0.0, 1.0, 0.0, 0.0, 0.0),  # ground patrol
+    8: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying swooper
+    9: (0.0, 1.0, 0.0, 0.0, 1.0),  # heavy ground / Erinus
+    10: (1.0, 0.0, 0.0, 0.0, 0.0), # fast flying swooper
+    11: (0.0, 0.0, 0.0, 0.0, 1.0), # special
+    12: (0.0, 0.0, 0.0, 0.0, 1.0), # special
+    13: (0.0, 1.0, 1.0, 0.0, 1.0), # Reaper / heavy summoner
+    14: (0.0, 1.0, 0.0, 1.0, 0.0), # enemy shot / crawler
+    15: (0.0, 0.0, 0.0, 0.0, 1.0), # Pluton / special
+}
+_TRAITS_W3 = {
+    0: (0.0, 0.0, 0.0, 1.0, 0.0),  # projectile / lightning
+    1: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying attacker / Daphne
+    2: (0.0, 1.0, 0.0, 0.0, 0.0),  # ground crawler
+    3: (0.0, 1.0, 0.0, 1.0, 0.0),  # ground shooter
+    4: (1.0, 0.0, 0.0, 0.0, 0.0),  # flier
+    5: (0.0, 1.0, 0.0, 0.0, 0.0),  # crawler
+    6: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying wave / Zuree
+    7: (0.0, 1.0, 0.0, 0.0, 0.0),  # heavy ground patrol
+    8: (1.0, 0.0, 0.0, 0.0, 0.0),  # sky flier / swooper
+    9: (0.0, 0.0, 0.0, 0.0, 1.0),  # heavy special
+    10: (1.0, 0.0, 0.0, 0.0, 0.0), # fast sky swooper
+    11: (1.0, 0.0, 0.0, 0.0, 1.0), # flying sky guardian / Roc
+    12: (1.0, 0.0, 0.0, 1.0, 0.0), # flying shooter
+    13: (0.0, 1.0, 1.0, 0.0, 1.0), # Reaper
+    14: (1.0, 0.0, 0.0, 0.0, 0.0), # Reapette
+    15: (0.0, 1.0, 0.0, 0.0, 1.0), # stage special
+}
+_TRAITS_FORTRESS = {
+    0: (0.0, 0.0, 0.0, 1.0, 0.0),  # projectile (thrown eggplants in 0x778/0x798 add fly+curse)
+    1: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying orb / skull
+    2: (0.0, 1.0, 0.0, 0.0, 0.0),  # ground crawler / Totem
+    3: (1.0, 0.0, 0.0, 0.0, 0.0),  # flying/hopping orb
+    4: (1.0, 0.0, 0.0, 0.0, 0.0),  # wall-phasing orb
+    5: (0.0, 1.0, 0.0, 1.0, 0.0),  # turret / shooter
+    6: (1.0, 0.0, 0.0, 0.0, 0.0),  # wall-phasing flier
+    7: (0.0, 1.0, 0.0, 0.0, 0.0),  # fortress ground walker
+    8: (1.0, 0.0, 0.0, 0.0, 0.0),  # heavy flier / knight
+    9: (1.0, 0.0, 0.0, 0.0, 0.0),  # mini-flyer
+    10: (1.0, 0.0, 0.0, 0.0, 0.0), # fast flier
+    11: (0.0, 0.0, 0.0, 0.0, 1.0), # heavy special
+    12: (0.0, 0.0, 0.0, 0.0, 1.0), # special
+    13: (0.0, 1.0, 1.0, 0.0, 1.0), # Eggplant Wizard (throws cursing eggplants)
+    14: (1.0, 0.0, 0.0, 1.0, 0.0), # fortress projectile / minion
+    15: (0.0, 0.0, 0.0, 0.0, 1.0), # fortress boss / special
+}
+TRAITS_BY_ENV = {"w1": _TRAITS_W1, "w2": _TRAITS_W2, "w3": _TRAITS_W3, "fortress": _TRAITS_FORTRESS}
+EGGPLANT_SLOTS = (0x778, 0x798)
+
+
+def env_kind_from_ram(ram_bytes):
+    """Classify active environment from RAM: 'fortress', 'w1', 'w2', or 'w3'."""
+    if int(ram_bytes[0x3A]) >= 0x10 or int(ram_bytes[0x721]) == 0x81:
+        return "fortress"
+    world = int(ram_bytes[0x12F])
+    if world == 1:
+        return "w2"
+    if world == 2:
+        return "w3"
+    return "w1"
+
+
+def entity_traits(base, kind, env_kind="w1", in_room=False):
+    """Return 5 universal behavior traits (fly, ground, summoner, projectile, curse/special) for one entity."""
+    if kind == HEART:
+        return (0.0, 0.0, 0.0, 0.0, 0.0)
+    if in_room and kind in (105, 106):
+        # Side-room Specknoses are wall-phasing fliers, not ground summoners.
+        return (1.0, 0.0, 0.0, 0.0, 0.0)
+    if env_kind == "fortress" and base in EGGPLANT_SLOTS:
+        # Thrown eggplants fly through walls and curse Pit (RAM[0x006F] = 1).
+        return (1.0, 0.0, 0.0, 1.0, 1.0)
+    fam = (int(kind) >> 3) & 0x0F
+    table = TRAITS_BY_ENV.get(env_kind, _TRAITS_W1)
+    return table.get(fam, (0.0, 0.0, 0.0, 0.0, 0.0))
 
 
 def enemy_tables(emulator):
@@ -106,7 +222,10 @@ def enemy_tables(emulator):
     if top_block is None:
         return None, None
     ptr = int(top_block[DAMAGE_TABLE_PTR - 0x7C00]) | (int(top_block[DAMAGE_TABLE_PTR - 0x7C00 + 1]) << 8)
-    hp_ptr = ptr - HP_TABLE_OFFSET
+    if ptr == W2_DAMAGE_PTR:
+        return W2_DMG_TABLE, W2_HP_TABLE
+    hp_off = FORTRESS_HP_OFFSET if ptr == 0x7243 else HP_TABLE_OFFSET
+    hp_ptr = ptr - hp_off
     if not (0x6000 <= hp_ptr and ptr + 16 <= 0x8000):
         return None, None
 
@@ -153,16 +272,16 @@ def enemy_combat_stats(ram_bytes, now, tables):
     return stats
 
 
-def stage_item(memory):
+def stage_item(memory, wraps=True):
     """Return (item_kind, across_gap, down_gap) for an active stage pickup at 0x0750 (Harp=0, Health Chalice=1), or None."""
     y = int(memory[ITEM_BASE])
     if int(memory[ITEM_THERE]) != ITEM_IS_THERE or y in EMPTY or y >= ITEM_LEAVES_SCREEN_AT:
         return None
     pit_y, pit_x = int(memory[0x720]), int(memory[0x723])
-    return int(memory[ITEM_KIND]), _gap(memory[ITEM_X], pit_x), y - (pit_y - 4)
+    return int(memory[ITEM_KIND]), _dx(memory[ITEM_X], pit_x, wraps=wraps), y - (pit_y - 4)
 
 
-def arrows(memory):
+def arrows(memory, wraps=True):
     """Return list of (across_gap, down_gap) for active Pit arrows/projectiles (kind >= 128, excluding stage item slot 0x0750)."""
     pit_y, pit_x = memory[0x720], memory[0x723]
     found = []
@@ -170,7 +289,7 @@ def arrows(memory):
         kind = memory[base + 1]
         if base in NOT_ENEMIES or base == ITEM_BASE or memory[base] in EMPTY or kind < 128:
             continue
-        found.append((_gap(memory[base + 3], pit_x), int(memory[base]) - (int(pit_y) - 4)))
+        found.append((_dx(memory[base + 3], pit_x, wraps=wraps), int(memory[base]) - (int(pit_y) - 4)))
     return found
 
 
@@ -219,14 +338,14 @@ def entities_v3(now, before, combat_stats=None):
     return out
 
 
-def enemy_velocities(now, before):
+def enemy_velocities(now, before, wraps=True):
     """Return {base: (kind, vx_px, vy_px)} for tracked entities present in both `now` and `before`."""
     if not before:
         return {}
     vels = {}
     for base, (kind, across, down) in now.items():
         if base in before and before[base][0] == kind:
-            vels[base] = (kind, _gap(across, before[base][1]), down - before[base][2])
+            vels[base] = (kind, _dx(across, before[base][1], wraps=wraps), down - before[base][2])
     return vels
 
 
@@ -257,6 +376,41 @@ def entities_v4(now, before, vel_before=None, combat_stats=None):
             if vx_px is not None and vel_before and base in vel_before and vel_before[base][0] == kind:
                 out[place, 9] = np.clip((vx_px - vel_before[base][1]) / 4.0, -1.0, 1.0)
                 out[place, 10] = np.clip((vy_px - vel_before[base][2]) / 4.0, -1.0, 1.0)
+    return out
+
+
+def entities_v5(now, before, vel_before=None, combat_stats=None, env_kind="w1", in_room=False, wraps=True):
+    """Full-game permutation-invariant entity array of shape (MOST, 17) in [-1, 1].
+
+    Columns 0..10 match entities_v4 exactly (preserving lossless v4->v5 widening);
+    columns 11..15 append universal behavior traits (fly, ground, summoner, projectile, curse/special);
+    column 16 appends normalized enemy family ID ((fam / 7.5) - 1.0 in [-1, 1], 0.0 for hearts/empty).
+    """
+    out = np.zeros((MOST, ENTITY_FEATURES_V5), np.float32)
+    nearest = sorted(now.items(), key=lambda item: max(abs(item[1][1]), abs(item[1][2])))[:MOST]
+    for place, (base, (kind, across, down)) in enumerate(nearest):
+        out[place, 0] = 1.0
+        out[place, 1] = np.clip(across / 128.0, -1.0, 1.0)
+        out[place, 2] = np.clip(down / 120.0, -1.0, 1.0)
+        vx_px = vy_px = None
+        if before and base in before and before[base][0] == kind:
+            vx_px = _dx(across, before[base][1], wraps=wraps)
+            vy_px = down - before[base][2]
+            out[place, 3] = np.clip(vx_px / 8.0, -1.0, 1.0)
+            out[place, 4] = np.clip(vy_px / 8.0, -1.0, 1.0)
+        if kind == HEART:
+            out[place, 5] = 1.0
+        else:
+            out[place, 6] = 1.0
+            if combat_stats and base in combat_stats:
+                out[place, 7], out[place, 8] = combat_stats[base]
+            if vx_px is not None and vel_before and base in vel_before and vel_before[base][0] == kind:
+                out[place, 9] = np.clip((vx_px - vel_before[base][1]) / 4.0, -1.0, 1.0)
+                out[place, 10] = np.clip((vy_px - vel_before[base][2]) / 4.0, -1.0, 1.0)
+            traits = entity_traits(base, kind, env_kind=env_kind, in_room=in_room)
+            out[place, 11:16] = traits
+            fam = (int(kind) >> 3) & 0x0F
+            out[place, 16] = float(fam) / 7.5 - 1.0
     return out
 
 

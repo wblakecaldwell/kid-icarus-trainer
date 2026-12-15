@@ -60,20 +60,32 @@ class MapExtractor(BaseFeaturesExtractor):
 
 
 class WrapConvStride(nn.Module):
-    """Horizontally circular-padded 3x3 conv with configurable stride."""
+    """Horizontally circular-padded (or zero-padded when non-wrapping) 3x3 conv with configurable stride."""
 
     def __init__(self, into, out, stride=1):
         super().__init__()
         self.conv = nn.Conv2d(into, out, 3, stride=stride)
 
-    def forward(self, x):
-        x = functional.pad(x, (1, 1, 0, 0), mode="circular")
-        x = functional.pad(x, (0, 0, 1, 1))
-        return self.conv(x)
+    def forward(self, x, wraps=None):
+        if wraps is None:
+            x = functional.pad(x, (1, 1, 0, 0), mode="circular")
+            x = functional.pad(x, (0, 0, 1, 1))
+            return self.conv(x)
+        if bool(wraps.all()):
+            x = functional.pad(x, (1, 1, 0, 0), mode="circular")
+            x = functional.pad(x, (0, 0, 1, 1))
+            return self.conv(x)
+        if bool((~wraps).all()):
+            x = functional.pad(x, (1, 1, 1, 1))
+            return self.conv(x)
+        x_circ = functional.pad(functional.pad(x, (1, 1, 0, 0), mode="circular"), (0, 0, 1, 1))
+        x_zero = functional.pad(x, (1, 1, 1, 1))
+        x_pad = torch.where(wraps.view(-1, 1, 1, 1), x_circ, x_zero)
+        return self.conv(x_pad)
 
 
 class ResWrapBlock(nn.Module):
-    """Compact circular-wrap residual block preserving spatial dimensions."""
+    """Compact wrap-aware residual block preserving spatial dimensions."""
 
     def __init__(self, channels):
         super().__init__()
@@ -82,17 +94,19 @@ class ResWrapBlock(nn.Module):
         self.norm1 = nn.GroupNorm(8, channels)
         self.norm2 = nn.GroupNorm(8, channels)
 
-    def forward(self, x):
-        h = functional.relu(self.norm1(self.c1(x)))
-        h = self.norm2(self.c2(h))
+    def forward(self, x, wraps=None):
+        h = functional.relu(self.norm1(self.c1(x, wraps=wraps)))
+        h = self.norm2(self.c2(h, wraps=wraps))
         return functional.relu(x + h)
 
 
 class MapExtractorV2(BaseFeaturesExtractor):
-    """Compact (~350K-param) residual wrap-conv + permutation-invariant DeepSets entity encoder for obs_version 2.
+    """Compact (~350K-param) residual wrap-conv + permutation-invariant DeepSets entity encoder for obs_version 2..5.
 
     Replaces the 4.7M-param flat FC bottleneck in MapExtractor with strided residual convolutions
     (full-map receptive field) and shared per-entity embeddings with masked max/mean pooling.
+    For obs_version >= 5 (numbers dim >= 21), automatically switches between circular and zero horizontal
+    padding per sample using numbers[:, 20] (wraps_horizontally).
     """
 
     def __init__(self, observation_space: gym.spaces.Dict):
@@ -132,10 +146,21 @@ class MapExtractorV2(BaseFeaturesExtractor):
         self.join = nn.Sequential(nn.Linear(192 + 96 + 32, FEATURES), nn.LayerNorm(FEATURES), nn.ReLU())
 
     def forward(self, observations):
-        map_feat = self.map_proj(self.map_net(observations["map"].float()))
-        num_feat = self.num_proj(observations["numbers"].float())
+        nums = observations["numbers"].float()
+        wraps = (nums[:, 20] >= 0.0) if nums.shape[1] >= 21 else None
+        h = observations["map"].float()
+        if wraps is None:
+            h = self.map_net(h)
+        else:
+            for layer in self.map_net:
+                if isinstance(layer, (WrapConvStride, ResWrapBlock)):
+                    h = layer(h, wraps=wraps)
+                else:
+                    h = layer(h)
+        map_feat = self.map_proj(h)
+        num_feat = self.num_proj(nums)
 
-        ent = observations["entities"].float()          # (B, N, 7)
+        ent = observations["entities"].float()          # (B, N, entity_dim)
         mask = (ent[:, :, 0:1] > 0.5).float()           # (B, N, 1)
         emb = self.entity_mlp(ent) * mask               # (B, N, 48)
         count = mask.sum(dim=1).clamp(min=1.0)

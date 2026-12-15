@@ -45,6 +45,43 @@ CLEAN_ACTIONS = [
     ("LEFT", "UP", "A", "B"),
     ("RIGHT", "UP", "A", "B"),
 ]
+# Clean v2 discrete action set (20 actions): preserves CLEAN_ACTIONS (0..18) verbatim and appends
+# standalone ("UP",) at index 19 for fortress ceiling ladders/doors (0x2E/0x2F).
+CLEAN_ACTIONS_V2 = CLEAN_ACTIONS + [("UP",)]
+
+# Full-game stage specifications keyed by legacy int (1, 2, 3) or "W-S" string ("1-1".."3-4").
+STAGE_SPECS = {
+    1: {"a0": 2, "stage_idx": 0, "mode": "vertical", "wraps": True, "label": "1-1", "target_px": 2635},
+    2: {"a0": 2, "stage_idx": 1, "mode": "vertical", "wraps": True, "label": "1-2", "target_px": 3115},
+    3: {"a0": 2, "stage_idx": 2, "mode": "vertical", "wraps": True, "label": "1-3", "target_px": 4560},
+    "1-1": {"a0": 2, "stage_idx": 0, "mode": "vertical", "wraps": True, "label": "1-1", "target_px": 2635},
+    "1-2": {"a0": 2, "stage_idx": 1, "mode": "vertical", "wraps": True, "label": "1-2", "target_px": 3115},
+    "1-3": {"a0": 2, "stage_idx": 2, "mode": "vertical", "wraps": True, "label": "1-3", "target_px": 4560},
+    "1-4": {"a0": 3, "stage_idx": 0, "mode": "fortress", "wraps": False, "label": "1-4", "target_px": 1920},
+    "2-1": {"a0": 4, "stage_idx": 0, "mode": "horizontal", "wraps": False, "label": "2-1", "target_px": 6400},
+    "2-2": {"a0": 4, "stage_idx": 1, "mode": "horizontal", "wraps": False, "label": "2-2", "target_px": 7424},
+    "2-3": {"a0": 4, "stage_idx": 2, "mode": "horizontal", "wraps": False, "label": "2-3", "target_px": 7424},
+    "2-4": {"a0": 5, "stage_idx": 0, "mode": "fortress", "wraps": False, "label": "2-4", "target_px": 2400},
+    "3-1": {"a0": 6, "stage_idx": 0, "mode": "vertical", "wraps": True, "label": "3-1", "target_px": 2400},
+    "3-2": {"a0": 6, "stage_idx": 1, "mode": "vertical", "wraps": True, "label": "3-2", "target_px": 3120},
+    "3-3": {"a0": 6, "stage_idx": 2, "mode": "vertical", "wraps": True, "label": "3-3", "target_px": 3600},
+    "3-4": {"a0": 7, "stage_idx": 0, "mode": "fortress", "wraps": False, "label": "3-4", "target_px": 2880},
+}
+
+
+def resolve_stage_spec(stage):
+    if stage in STAGE_SPECS:
+        return STAGE_SPECS[stage]
+    key = str(stage)
+    if key in STAGE_SPECS:
+        return STAGE_SPECS[key]
+    try:
+        ival = int(stage)
+        if ival in STAGE_SPECS:
+            return STAGE_SPECS[ival]
+    except (TypeError, ValueError):
+        pass
+    raise ValueError(f"unknown stage spec: {stage!r}")
 # Full controller action space: 4 factored choices, 36 combinations (Start/Select excluded).
 # Start and Select are left out. ACTIONS above is the earlier set of eight, which older players use.
 SIDEWAYS, UP_OR_DOWN = ((), ("LEFT",), ("RIGHT",)), ((), ("UP",), ("DOWN",))
@@ -140,10 +177,16 @@ NEAR_AND_FAR = {"two": two_views, "wide": wide_views, "wide-full": wide_full_vie
 
 
 def map_spaces(view=None):
-    """Observation spaces for the structured "map" view (v1 legacy, v2, v3, or v4 temporal-memory)."""
+    """Observation spaces for the structured "map" view (v1 legacy, v2, v3, v4 temporal-memory, or v5 full-game)."""
     from experiments.train_screen import block_map, enemy_list
     view = view or {}
     obs_version = view.get("obs_version", 1)
+    if obs_version >= 5:
+        return {
+            "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V5, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
+            "numbers": gym.spaces.Box(-1.0, 1.0, (block_map.NUMBERS_V5,), np.float32),
+            "entities": gym.spaces.Box(-1.0, 1.0, (enemy_list.MOST, enemy_list.ENTITY_FEATURES_V5), np.float32),
+        }
     if obs_version >= 4:
         return {
             "map": gym.spaces.Box(-1.0, 1.0, (block_map.LAYERS_V4, block_map.MAP_ROWS, block_map.COLUMNS), np.float32),
@@ -184,21 +227,43 @@ class ScreenEnv(gym.Env):
         self.emulator = Emulator()
         self.plain_step = self.emulator.step  # kept apart: the video recorders wrap emulator.step to film every frame
         stage = config.get("starts", {}).get("stage", 1)
-        if stage == 1:
+        self.stage_spec = resolve_stage_spec(stage)
+        a0 = self.stage_spec["a0"]
+        st_idx = self.stage_spec["stage_idx"]
+        self.stage_mode = self.stage_spec["mode"]
+        if a0 == 2 and st_idx == 0:
             for buttons, frames in START:
                 self.emulator.step(buttons, frames)
-        else:
-            # Another stage of the first world (D-040: stage 2 is where skill is judged; log run 120): the stage number
-            # is written in as the game starts, as wizard_room.py does for stage 3, and held until the stage is laid out.
+        elif a0 == 2:
+            # Legacy World 1 Stage 2 / Stage 3 boot path (exact frame parity with prior benchmarks).
             for buttons, frames in START[:3]:
                 self.emulator.step(buttons, frames)
-            self.emulator._data.memory.assign(constant("address_stage"), "|u1", stage - 1)
+            self.emulator._data.memory.assign(constant("address_stage"), "|u1", st_idx)
             self.emulator.step(*START[3])
             for _ in range(START[4][1]):
                 self.emulator.step((), 1)
-                self.emulator._data.memory.assign(constant("address_stage"), "|u1", stage - 1)
-            if states.read(self.emulator).stage != stage - 1:
+                self.emulator._data.memory.assign(constant("address_stage"), "|u1", st_idx)
+            if states.read(self.emulator).stage != st_idx:
                 raise RuntimeError(f"the game did not begin stage {stage}")
+        else:
+            # Full-game boot via master area byte 0x00A0 + stage byte 0x0130 (Worlds 2, 3, and Fortresses 1-4..3-4).
+            for buttons, frames in START[:3]:
+                self.emulator.step(buttons, frames)
+            self.emulator._data.memory.assign(0x00A0, "|u1", a0)
+            self.emulator._data.memory.assign(constant("address_stage"), "|u1", st_idx)
+            self.emulator.step(*START[3])
+            target_status = 0x81 if self.stage_mode == "fortress" else 0x80
+            for f in range(420):
+                self.emulator.step((), 1)
+                if f < 40:
+                    self.emulator._data.memory.assign(0x00A0, "|u1", a0)
+                    self.emulator._data.memory.assign(constant("address_stage"), "|u1", st_idx)
+                mem = self.emulator.memory()
+                raw_st = int(mem[0x400][0x321])
+                if f > 200 and raw_st == target_status and self.emulator.screen().any():
+                    break
+            else:
+                raise RuntimeError(f"the game did not begin stage {stage} (a0={a0}, st={st_idx})")
         self.start = self.emulator.save()
         bank = config["starts"]["bank"]
         self.bank = pickle.load(open(bank, "rb")) if bank else []
@@ -223,6 +288,8 @@ class ScreenEnv(gym.Env):
         self.full_buttons = self.buttons_mode == "full"
         if self.buttons_mode == "full":
             self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
+        elif self.buttons_mode == "clean_v2":
+            self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS_V2))
         elif self.buttons_mode == "clean":
             self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS))
         else:
@@ -242,6 +309,8 @@ class ScreenEnv(gym.Env):
     def held(self, action):
         """The buttons a choice of the player's means."""
         mode = getattr(self, "buttons_mode", "full" if self.full_buttons else "eight")
+        if mode == "clean_v2":
+            return CLEAN_ACTIONS_V2[int(action)]
         if mode == "clean":
             return CLEAN_ACTIONS[int(action)]
         if mode != "full":
@@ -290,22 +359,32 @@ class ScreenEnv(gym.Env):
     def _map(self, full):
         """The map view: the blocks round Pit and scalar state features, no pictures (block_map.py)."""
         from dataclasses import replace
+        from experiments.train_screen import enemy_list
         reading = self.reading
-        if getattr(self, "blocks_stage", None) != reading.stage:   # a new stage, or a new attempt (see _begin)
-            self.blocks, self.blocks_stage = block_map.stage_blocks(self.emulator, self.config["view"].get("start_door", "door")), reading.stage
+        ram = enemy_list.ram(self.emulator)
+        env_kind = enemy_list.env_kind_from_ram(ram)
+        playing = (int(ram[0x721]) == 0x81) if env_kind == "fortress" else (reading.status == states.PLAYING)
+        wraps = env_kind in ("w1", "w3")
+        start_door = self.config["view"].get("start_door", "door")
+        if env_kind in ("w1", "w3") and getattr(self, "blocks_stage", None) != reading.stage:
+            self.blocks, self.blocks_stage = block_map.stage_blocks(self.emulator, start_door), reading.stage
+            self.raw_blocks = block_map.stage_raw_blocks(self.emulator)
             self._room_blocks_cache = (None, None)
         before = getattr(self, "last_seen", None) or reading
         self.last_seen = reading
-        mem0 = self.emulator.memory()[0]
-        ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
-        in_room = (not getattr(self, "room", False)) and (0x77C5 <= ptr < 0x7FF0)
-        if reading.status != states.PLAYING:
+        ptr = int(ram[0x49]) | (int(ram[0x4A]) << 8)
+        in_room = (env_kind in ("w1", "w3")) and (not getattr(self, "room", False)) and (0x77C5 <= ptr < 0x7FF0)
+        raw_window = None
+        if not playing:
             shown = np.zeros((len(block_map.LAYERS), block_map.MAP_ROWS, block_map.COLUMNS), np.uint8)
             obs_reading, obs_before = reading, before
+        elif env_kind in ("w2", "fortress"):
+            obs_reading = replace(reading, height=0) if env_kind == "fortress" else reading
+            obs_before = replace(before, height=0) if env_kind == "fortress" else before
+            shown, raw_window = block_map.live_base_and_raw(ram, obs_reading, env_kind, start_door=start_door)
         elif in_room:
             # Side room: decode active room layout from pointer 0x0049..0x004A with room-relative height=0,
             # matching GymEnv._reset_room() so trained side-room combat/exit skills transfer directly.
-            ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
             cached_ptr, cached_blocks = getattr(self, "_room_blocks_cache", (None, None))
             if cached_ptr != ptr or cached_blocks is None:
                 cached_blocks = block_map.room_blocks(self.emulator, ptr=ptr, door_open=True)
@@ -317,16 +396,54 @@ class ScreenEnv(gym.Env):
         else:
             obs_reading, obs_before = reading, before
             shown = block_map.layers(self.blocks, self.stood, reading)
+            if not getattr(self, "room", False):
+                raw_blks = getattr(self, "raw_blocks", None)
+                if raw_blks is None:
+                    raw_blks = block_map.stage_raw_blocks(self.emulator)
+                    self.raw_blocks = raw_blks
+                raw_window = block_map.raw_window_vertical(raw_blks, reading)
         obs_version = self.config.get("view", {}).get("obs_version", 1)
         if obs_version >= 2:
-            from experiments.train_screen import enemy_list
-            ram = enemy_list.ram(self.emulator)
-            playing = reading.status == states.PLAYING
-            now = enemy_list.enemies(ram) if playing else {}
+            now = enemy_list.enemies(ram, wraps=wraps) if playing else {}
             prev = getattr(self, "enemies_before", None)
-            arrs = enemy_list.arrows(ram) if playing else []
+            arrs = enemy_list.arrows(ram, wraps=wraps) if playing else []
             in_any_room = in_room or bool(getattr(self, "room", False))
-            if obs_version >= 4:
+            if obs_version >= 5:
+                if playing:
+                    item = enemy_list.stage_item(ram, wraps=wraps)
+                    if item is not None:
+                        now = dict(now)
+                        now[enemy_list.ITEM_BASE] = (enemy_list.HEART, item[1], item[2])
+                tables = enemy_list.enemy_tables(self.emulator) if playing else (None, None)
+                stats = enemy_list.enemy_combat_stats(ram, now, tables) if playing else {}
+                mem_scalars, recent_dwell = self._update_v4_memory(obs_reading, playing, in_any_room, wraps=wraps)
+                vel_prev = getattr(self, "enemy_vel_before", None)
+                if env_kind == "w2":
+                    goal_dx, goal_dy = 1.0, 0.0
+                elif env_kind == "fortress":
+                    goal_dx, goal_dy = block_map.fortress_goal_vector(self.emulator, ram) if playing else (0.0, 0.0)
+                else:
+                    goal_dx, goal_dy = 0.0, 1.0
+                cursed = bool(int(ram[0x6F]) != 0) if playing else False
+                seen = {
+                    "map": block_map.layers_v5(
+                        shown, now, prev, arrs, stats,
+                        recent_dwell=recent_dwell if playing else None,
+                        reading=obs_reading if playing else None,
+                        raw_window=raw_window if playing else None,
+                        wraps=wraps,
+                    ),
+                    "numbers": block_map.numbers_v5(
+                        obs_reading, ram, full, in_room=in_any_room, memory_scalars=mem_scalars,
+                        goal_dx=goal_dx, goal_dy=goal_dy, wraps=wraps, cursed=cursed,
+                    ),
+                    "entities": enemy_list.entities_v5(
+                        now, prev, vel_before=vel_prev, combat_stats=stats,
+                        env_kind=env_kind, in_room=in_any_room, wraps=wraps,
+                    ),
+                }
+                self.enemy_vel_before = enemy_list.enemy_velocities(now, prev, wraps=wraps) if playing else None
+            elif obs_version >= 4:
                 if playing:
                     item = enemy_list.stage_item(ram)
                     if item is not None:
@@ -369,15 +486,13 @@ class ScreenEnv(gym.Env):
             return seen
         seen = {"map": shown, "numbers": block_map.numbers(obs_reading, obs_before, full)}
         if self.config["view"].get("enemies"):   # the enemies near him (enemy_list.py)
-            from experiments.train_screen import enemy_list
-            playing = reading.status == states.PLAYING
-            now = enemy_list.enemies(enemy_list.ram(self.emulator)) if playing else {}
+            now = enemy_list.enemies(ram) if playing else {}
             seen["enemies"] = enemy_list.numbers(now, getattr(self, "enemies_before", None), self.config["view"].get("enemy_kinds", 1))
             self.enemies_before = now if playing else None
         return seen
 
-    def _update_v4_memory(self, obs_reading, playing, in_any_room):
-        """Maintain stage-agnostic short-term temporal memory for obs_version 4.
+    def _update_v4_memory(self, obs_reading, playing, in_any_room, wraps=True):
+        """Maintain stage-agnostic short-term temporal memory for obs_version 4+.
 
         Resets cleanly on new episodes (self.enemies_before is None) and clears spatial/height
         buffers on side-room entry/exit so main-stage and room coordinates never mix.
@@ -408,7 +523,8 @@ class ScreenEnv(gym.Env):
 
         if playing:
             up, across = block_map.feet(obs_reading)
-            cell = (up // block_map.BLOCK, (across // block_map.BLOCK) % block_map.COLUMNS)
+            col_cell = (across // block_map.BLOCK) % block_map.COLUMNS if wraps else (across // block_map.BLOCK)
+            cell = (up // block_map.BLOCK, col_cell)
             decayed = {}
             for k, v in self._v4_dwell.items():
                 nv = v * 0.94
@@ -418,7 +534,7 @@ class ScreenEnv(gym.Env):
             self._v4_dwell = decayed
 
             if self._v4_last_across is not None:
-                self._v4_unwrapped_x += enemy_list._gap(across, self._v4_last_across)
+                self._v4_unwrapped_x += enemy_list._dx(across, self._v4_last_across, wraps=wraps)
             self._v4_last_across = across
             self._v4_pos_hist.append((up, self._v4_unwrapped_x))
 
@@ -531,8 +647,20 @@ class ScreenEnv(gym.Env):
         self.reading = states.read(self.emulator)
         picture = self._picture()
         self.pictures.extend([picture] * self.pictures.maxlen)
+        mem = self.emulator.memory()
+        m0, m4 = mem[0], mem[0x400]
+        self.first_a0 = int(m0[0xA0])
+        self.mode = getattr(self, "stage_mode", "vertical")
         self.best = self.first = self.reading.height  # how far the view has climbed; kept for the record
-        self.best_altitude = self.first_altitude = self.altitude(self.reading)  # how high the player himself has been; what is paid for
+        if self.mode == "horizontal":
+            hx = (int(m4[0xD1]) - 1) * 256 + int(m0[0xFE]) + int(self.reading.x)
+            self.best_altitude = self.first_altitude = hx
+        elif self.mode == "fortress":
+            self.visited_rooms = {int(m0[0x46])}
+            self.best_altitude = self.first_altitude = 0
+            self._fortress_playing_before = (int(m4[0x321]) == 0x81)
+        else:
+            self.best_altitude = self.first_altitude = self.altitude(self.reading)  # how high the player himself has been; what is paid for
         self.away_from = None  # the height he left the stage at, while he is through a doorway
         # Where he has stood this attempt, by block: rows up the stage, columns across it.
         # The block he begins in is marked and never paid for.
@@ -546,7 +674,7 @@ class ScreenEnv(gym.Env):
         self.first_stage = self.reading.stage
         self.steps = self.since_progress = 0
         self._last_held = ()
-        self.blocks_stage = self.last_seen = self.enemies_before = None   # the map view reads the stage's blocks again
+        self.blocks_stage = self.raw_blocks = self.last_seen = self.enemies_before = None   # the map view reads the stage's blocks again
         return self._observe()
 
     def step(self, action):
@@ -554,9 +682,10 @@ class ScreenEnv(gym.Env):
         self.altitude_before = self.altitude(before)
         held = self.held(action)
         self._last_held = held
+        mode = getattr(self, "mode", "vertical")
         # Thin-floor crouch-drop detection: look ahead with vs without DOWN held to check if crouch caused sinking.
         crouch_drops_him = False
-        if ("DOWN" in held and pay.get("dropped_through_floor", 0.0) and before.status == states.PLAYING
+        if (mode == "vertical" and "DOWN" in held and pay.get("dropped_through_floor", 0.0) and before.status == states.PLAYING
                 and altitude_before == self.altitude(before)):
             saved, frames = self.emulator.save(), self.config["frames_per_step"]
             without = tuple(button for button in held if button != "DOWN")
@@ -570,46 +699,78 @@ class ScreenEnv(gym.Env):
                 self.emulator.load(saved)
         self.emulator.step(held, self.config["frames_per_step"])
         reading = self.reading = states.read(self.emulator)
+        mem = self.emulator.memory()
+        mem0, mem4 = mem[0], mem[0x400]
+        raw_status = int(mem4[0x321])
+        cur_a0 = int(mem0[0xA0])
         items_before, self.items = self.items, self._items()
         self.pictures.append(self._picture())
         self.steps += 1
         self.since_progress += 1
         reward = pay.get("per_choice_with_crouch", 0.0) if "DOWN" in held else 0.0  # optional crouch penalty
-        died, cleared = states.died(before, reading), states.cleared(before, reading)
+        if mode == "fortress":
+            playing_now = (raw_status == 0x81)
+            died = getattr(self, "_fortress_playing_before", False) and raw_status in (0xC0, 0x00)
+            cleared = (cur_a0 > getattr(self, "first_a0", cur_a0))
+            self._fortress_playing_before = playing_now
+        else:
+            playing_now = (reading.status == states.PLAYING)
+            died = states.died(before, reading)
+            cleared = states.cleared(before, reading) or (
+                getattr(self, "first_stage", 0) == 2 and (cur_a0 == getattr(self, "first_a0", 2) + 1 or int(mem0[0x3A]) >= 0x10)
+            )
         if cleared:
             health = min(max(before.health, 1), pay["full_health"])
             reward += pay["stage_cleared"] * (1 + (health - 1) / (pay["full_health"] - 1))
         elif died:
             reward += pay["death"]
-        elif reading.status == states.PLAYING:
-            mem0 = self.emulator.memory()[0]
-            ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
-            in_side_room = 0x77C5 <= ptr < 0x7FF0
-            if in_side_room and self.away_from is None:
-                self.away_from = before.height
-            elif not in_side_room and self.away_from is not None:
-                self.away_from = None
-            jumped = abs(reading.height - before.height) > pay["largest_real_height_step"]
-            if before.status == states.PLAYING and not jumped and self.away_from is None:
-                self.best = max(self.best, reading.height)
-                if self.altitude(reading) > self.best_altitude:
-                    reward += pay["per_pixel_of_new_height"] * (self.altitude(reading) - self.best_altitude)
-                    self.best_altitude = self.altitude(reading)
+        elif playing_now:
+            if mode == "fortress":
+                room_id = int(mem0[0x46])
+                if room_id not in self.visited_rooms:
+                    self.visited_rooms.add(room_id)
+                    self.best_altitude = (len(self.visited_rooms) - 1) * SCREEN
                     self.since_progress = 0
-                # Exploration bonus for standing in a new block (constant height over 2 steps).
-                if self.altitude(reading) == self.altitude(before) == altitude_before:
-                    across, up = self._block(reading)
-                    if 0 <= up < MOST_BLOCK_ROWS and not self.stood[up, across]:
-                        # A new platform pays more, unless it is well below the highest he has been:
-                        # dropping down to collect platforms must not pay.
-                        if (pay.get("per_new_platform", 0.0)
-                                and self.altitude(reading) >= self.best_altitude - pay.get("new_platform_reach", 24)
-                                and self._separate_platform(across, up, reading)):
-                            self.platforms += 1
-                            reward += pay["per_new_platform"]
-                        self.stood[up, across] = True
-                        self.new_blocks += 1
-                        reward += pay.get("per_new_block_stood_on", 0.0)
+            elif mode == "horizontal":
+                in_side_room = int(mem0[0x4A]) < 0xB0
+                if in_side_room and self.away_from is None:
+                    self.away_from = self.best_altitude
+                elif not in_side_room and self.away_from is not None:
+                    self.away_from = None
+                if before.status == states.PLAYING and self.away_from is None:
+                    hx = (int(mem4[0xD1]) - 1) * 256 + int(mem0[0xFE]) + int(reading.x)
+                    if hx > self.best_altitude and hx - self.best_altitude <= 64:
+                        reward += pay["per_pixel_of_new_height"] * (hx - self.best_altitude)
+                        self.best_altitude = hx
+                        self.since_progress = 0
+            else:
+                ptr = int(mem0[0x49]) | (int(mem0[0x4A]) << 8)
+                in_side_room = 0x77C5 <= ptr < 0x7FF0
+                if in_side_room and self.away_from is None:
+                    self.away_from = before.height
+                elif not in_side_room and self.away_from is not None:
+                    self.away_from = None
+                jumped = abs(reading.height - before.height) > pay["largest_real_height_step"]
+                if before.status == states.PLAYING and not jumped and self.away_from is None:
+                    self.best = max(self.best, reading.height)
+                    if self.altitude(reading) > self.best_altitude:
+                        reward += pay["per_pixel_of_new_height"] * (self.altitude(reading) - self.best_altitude)
+                        self.best_altitude = self.altitude(reading)
+                        self.since_progress = 0
+                    # Exploration bonus for standing in a new block (constant height over 2 steps).
+                    if self.altitude(reading) == self.altitude(before) == altitude_before:
+                        across, up = self._block(reading)
+                        if 0 <= up < MOST_BLOCK_ROWS and not self.stood[up, across]:
+                            # A new platform pays more, unless it is well below the highest he has been:
+                            # dropping down to collect platforms must not pay.
+                            if (pay.get("per_new_platform", 0.0)
+                                    and self.altitude(reading) >= self.best_altitude - pay.get("new_platform_reach", 24)
+                                    and self._separate_platform(across, up, reading)):
+                                self.platforms += 1
+                                reward += pay["per_new_platform"]
+                            self.stood[up, across] = True
+                            self.new_blocks += 1
+                            reward += pay.get("per_new_block_stood_on", 0.0)
             # Harp collection detection (cleared while still onscreen, not scrolled off bottom).
             there, kind, down, hammers = items_before
             if (there == ITEM_IS_THERE and kind == HARP and down < ITEM_LEAVES_SCREEN_AT
@@ -635,17 +796,27 @@ class ScreenEnv(gym.Env):
             reward += pay.get("cut_off", 0.0)  # for being cut off after making no progress
         info = {}
         if died or cleared or stopped:
-            info["episode_summary"] = {"climbed": self.best - self.first, "died": died, "cleared": cleared,
-                                       "stage": self.first_stage, "steps": self.steps,
-                                       "player_climbed": self.best_altitude - self.first_altitude,
-                                       "new_blocks": self.new_blocks,
-                                       "harps": self.harps, "hammers": self.hammers, "drops": self.drops,
-                                       "platforms": self.platforms,
-                                       # a fall leaves health as it was; death by enemies brings it to 0
-                                       "fell": died and reading.health > 0, "stalled": stalled,
-                                       "hits": self.hits + (died and reading.health == 0 and before.health > 0),
-                                       "ended_at": self.altitude(before) - START_ALTITUDE,
-                                       "health_at_end": before.health}
+            if mode == "horizontal":
+                ended_at = int(self.best_altitude - self.first_altitude)
+            elif mode == "fortress":
+                ended_at = int(self.best_altitude)
+            else:
+                ended_at = self.altitude(before) - START_ALTITUDE
+            summary = {"climbed": self.best - self.first, "died": died, "cleared": cleared,
+                       "stage": self.first_stage, "steps": self.steps,
+                       "player_climbed": self.best_altitude - self.first_altitude,
+                       "new_blocks": self.new_blocks,
+                       "harps": self.harps, "hammers": self.hammers, "drops": self.drops,
+                       "platforms": self.platforms,
+                       # a fall leaves health as it was; death by enemies brings it to 0
+                       "fell": died and reading.health > 0, "stalled": stalled,
+                       "hits": self.hits + (died and reading.health == 0 and before.health > 0),
+                       "ended_at": ended_at,
+                       "health_at_end": before.health}
+            if mode == "fortress":
+                summary["unique_rooms"] = len(getattr(self, "visited_rooms", ()))
+                summary["eggplant_cursed"] = bool(int(mem0[0x6F]) != 0)
+            info["episode_summary"] = summary
         return self._observe(), reward, died or cleared, stopped, info
 
     def close(self):
