@@ -34,3 +34,15 @@ Train a neural network to play NES *Kid Icarus* with **genuine, reactive skill �
 - **Single branch (`main`):** Do not create or switch branches unless asked. Commit and push only when asked.
 - **Links in conversation:** Display file paths relative to the project root (the folder containing `repo/`), e.g., `repo/STATUS.md`.
 - **Full test suite:** Run `cd repo && venv/bin/python -m unittest discover -s tests` before calling work complete.
+
+## 5. Token Hygiene & Multi-Experiment Sweeps
+
+- **Keep threads short (1–2 experiments per thread):** `repo/STATUS.md` and `repo/experiments/ledger.jsonl` carry all experiment state across sessions. Do not keep a single conversation open across 4+ PPO runs — long waits expire the prompt cache and cause 350K–500K uncached re-prefills on wakeup.
+- **Model selection:** Default routine PPO/reward sweeps to `Gemini 4 Neon (Medium)` (`gemini-4-neon-medium`); reserve `High` for major observation/architecture upgrades or hard diagnostics. Use `flash` for read-only research/log-inspection subagents.
+- **Chain `train && bench` into one command:** Redirect verbose training/benchmark stdout to a log file inside the run folder and print only the final summary (`tail -n 50`). Never poll `manage_task` in a loop.
+- **Compact or rotate before long waits:** If an active thread is past ~100K–150K context, run `/compact` before launching a long training run — or wrap up `STATUS.md` and start a fresh thread.
+- **Guiding the user to run overnight / multi-experiment sweeps:** Whenever the user asks to run an overnight or multi-experiment training sweep, do **not** run 4+ sequential experiments inside one `/goal` thread. Instead, give them a ready-to-run terminal command (run from the project root, the folder containing `repo/`) for `repo/experiments/overnight_loop.py`, which launches one fresh `agy` session per experiment (starting clean at ~18K context with `caffeinate -i` and per-run logs in `repo/runs/overnight/<timestamp>/`):
+  - Preview command: `repo/venv/bin/python repo/experiments/overnight_loop.py --runs 4 --minutes 30 --dry-run`
+  - Standard overnight sweep: `repo/venv/bin/python repo/experiments/overnight_loop.py --runs 4 --minutes 30`
+  - Focused sweep (customize `--focus`, `--runs`, `--minutes`, `--max-hours`, or `--model`): `repo/venv/bin/python repo/experiments/overnight_loop.py --runs 4 --minutes 45 --focus "<goal>"`
+  - Add `--yolo` only if the user explicitly wants unattended auto-approval without permission prompts (default `--mode auto` uses saved workspace grants).
