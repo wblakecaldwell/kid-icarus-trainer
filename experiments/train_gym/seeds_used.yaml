@@ -157,6 +157,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -321,6 +329,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -408,6 +424,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -494,6 +518,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -579,6 +611,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -643,6 +683,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -694,6 +742,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-3
   made: '2026-12-09'
   for: training
@@ -742,6 +798,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-4
   made: '2026-12-09'
   for: training
@@ -788,6 +852,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-5
   made: '2026-12-09'
   for: training
@@ -833,6 +905,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-6
   made: '2026-12-09'
   for: training
@@ -877,6 +957,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-7
   made: '2026-12-09'
   for: training
@@ -919,6 +1007,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-8
   made: '2026-12-09'
   for: training
@@ -957,6 +1053,14 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint
 - name: composite-9
   made: '2026-12-14'
   for: training
@@ -985,3 +1089,11 @@ pools:
   - 085-v5_soup_sky_reaper
   - 086-v5_nohit_fullhp_dodge
   - 087-v5_sharpshooter_sky_battle
+  - 088-v5_wave_combat_climbs
+  - 089-v5_wave_combat_climbs
+  - 091-v5_wave_dialed_climbs
+  - 090-v5_wave_dialed_climbs
+  - 091-v5_soup_wave_reaper
+  - 091-v5_soup_wave_reaper
+  - 092-v5_soup_wave_maint
+  - 093-v5_soup_wave_maint

@@ -172,6 +172,131 @@ class GymEnv(ScreenEnv):
             self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS))
         else:
             self.action_space = gym.spaces.MultiDiscrete(FULL_CHOICES)
+        self.wave_mode = False
+        self._wave_env = None
+        self._wave_pool = []
+        self._wave_weights = None
+        if float(config.get("wave", {}).get("share", 0.0)) > 0.0:
+            self._validate_wave_config()
+
+    def _validate_wave_config(self):
+        obs_v = int(self.config["view"].get("obs_version", 1))
+        if not (self.map_view and obs_v == 5 and self.buttons_mode == "clean_v2"):
+            raise ValueError(
+                f"wave arena requires view.style='map', view.obs_version=5, buttons='clean_v2' "
+                f"(got style={self.config['view']['style']!r}, obs_version={obs_v}, buttons={self.buttons_mode!r})"
+            )
+
+    def _ensure_wave_env(self):
+        if self._wave_env is not None:
+            return self._wave_env
+        self._validate_wave_config()
+        from experiments.wave_arena.env import WaveArenaEnv
+        from experiments.wave_arena.train_waves import DEFAULT_WAVE_WEIGHTS
+        from experiments.wave_arena.waves import WAVES
+
+        wcfg = self.config.get("wave", {})
+        waves = [int(w) for w in wcfg.get("waves", [])] or list(range(1, len(WAVES) + 1))
+        raw_weights = wcfg.get("weights", [])
+        if raw_weights:
+            if len(raw_weights) != len(waves):
+                raise ValueError(f"wave.weights length ({len(raw_weights)}) must match wave.waves ({len(waves)})")
+            weights = np.asarray(raw_weights, dtype=np.float64)
+        elif waves == list(range(1, len(WAVES) + 1)):
+            weights = np.asarray(DEFAULT_WAVE_WEIGHTS, dtype=np.float64)
+        else:
+            weights = np.ones(len(waves), dtype=np.float64)
+        self._wave_pool = waves
+        self._wave_weights = weights / weights.sum()
+        self._wave_env = WaveArenaEnv(
+            start_wave=waves[0],
+            single_wave=True,
+            wave_pool=waves,
+            wave_weights=self._wave_weights.tolist(),
+            frames_per_step=int(self.config["frames_per_step"]),
+            max_steps=int(wcfg.get("max_steps", 450)),
+            intro_frames=0,
+            hit_frames=0,
+            clear_frames=0,
+            end_on_hit=bool(wcfg.get("end_on_hit", True)),
+            in_room_flag=bool(wcfg.get("in_room_flag", False)),
+            emulator=self.emulator,
+        )
+        self.emulator = self._wave_env.arena.emulator
+        self.plain_step = self.emulator.step
+        return self._wave_env
+
+    def _wave_mode(self, options):
+        """Return whether this episode runs in the structured 14-wave combat arena.
+
+        With wave.share == 0.0 and no explicit wave option, no random number is drawn so older runs are unchanged.
+        """
+        if "wave" in options:
+            return bool(options["wave"])
+        if "wave_num" in options:
+            return True
+        share = float(self.config.get("wave", {}).get("share", 0.0))
+        return share > 0.0 and bool(self.np_random.random() < share)
+
+    def _reset_wave(self, options):
+        wenv = self._ensure_wave_env()
+        if "wave_num" in options:
+            wave_num = int(options["wave_num"])
+        elif isinstance(options.get("wave"), int) and not isinstance(options.get("wave"), bool):
+            wave_num = int(options["wave"])
+        else:
+            idx = int(self.np_random.choice(len(self._wave_pool), p=self._wave_weights))
+            wave_num = int(self._wave_pool[idx])
+        self._wave_num = wave_num
+        self.room = False
+        self.real = False
+        self.battle = False
+        self.world3 = False
+        self.steps = 0
+        wenv.arena.emulator = self.emulator
+        obs, _ = wenv.reset(options={"wave": wave_num})
+        self.emulator = wenv.arena.emulator
+        self.plain_step = self.emulator.step
+        return obs, {}
+
+    def _step_wave(self, action):
+        wenv = self._wave_env
+        obs, reward, terminated, truncated, winfo = wenv.step(int(action))
+        self.steps = wenv.steps
+        scale = float(self.config.get("wave", {}).get("reward_scale", 1.0))
+        reward = float(reward) * scale
+        info = {}
+        if terminated or truncated:
+            ev = winfo.get("events")
+            cleared = bool(ev is not None and ev.wave_cleared)
+            hit = bool(ev is not None and ev.hit)
+            ended = CLEARED if cleared else ("hit" if hit else "time")
+            kills = int(winfo.get("wave_kills", 0))
+            target = int(winfo.get("wave_target", 1))
+            info["episode_summary"] = {
+                "kind": "wave-arena",
+                "seed": int(self._wave_num),
+                "ended": ended,
+                "began_at": 0,
+                "reached": kills,
+                "floors": target,
+                "health_lost": 1 if hit else 0,
+                "steps": self.steps,
+                "fell_back": False,
+                "enemies": 1,
+                "kills": kills,
+                "battle": 4,
+                "hearts": 0,
+            }
+        return obs, reward, terminated, truncated, info
+
+    def close(self):
+        if getattr(self, "_wave_env", None) is not None:
+            if self._wave_env.arena.emulator is self.emulator:
+                self._wave_env.arena.emulator = None
+            self._wave_env.close()
+            self._wave_env = None
+        super().close()
 
     def reset(self, *, seed=None, options=None):
         """Begin an attempt. options may fix the "kind", the "seed" and the "start" (a place in the level's list of floors)."""
@@ -179,6 +304,9 @@ class GymEnv(ScreenEnv):
         options = options or {}
         self._last_action = None
         self._last_held = ()
+        self.wave_mode = self._wave_mode(options)
+        if self.wave_mode:
+            return self._reset_wave(options)
         self.room = self._nose_room(options)
         if self.room:
             return self._reset_room()
@@ -743,6 +871,8 @@ class GymEnv(ScreenEnv):
         self._last_action = action
         held = self.held(action)
         self._last_held = held
+        if getattr(self, "wave_mode", False):
+            return self._step_wave(action)
         if self.room:
             return self._step_room(action)
         self.emulator.step(held, self.config["frames_per_step"])

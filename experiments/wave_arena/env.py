@@ -43,6 +43,7 @@ class WaveArenaEnv(gym.Env):
         end_on_hit: bool = False,
         in_room_flag: bool = True,
         rom: str | None = None,
+        emulator=None,
     ):
         super().__init__()
         self.start_wave = max(1, int(start_wave))
@@ -67,6 +68,7 @@ class WaveArenaEnv(gym.Env):
             hit_frames=hit_frames,
             clear_frames=clear_frames,
             rom=rom,
+            emulator=emulator,
         )
         self.observation_space = gym.spaces.Dict(map_spaces({"style": "map", "obs_version": 5}))
         self.action_space = gym.spaces.Discrete(len(CLEAN_ACTIONS_V2))

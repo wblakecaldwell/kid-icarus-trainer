@@ -73,6 +73,17 @@ nose_room:
   lowest_health: 7          # he begins a room with health drawn from this to full, every value as likely; 7: always full
                             # (039, 040). On the real stage he walks in with 1 or 2 (log run 119)
 
+# Structured 14-wave all-creature no-hit combat arena (W1, W3, Fortress enemies via experiments/wave_arena).
+# Requires view.style=map, view.obs_version=5, buttons=clean_v2. 0.0 disables with zero RNG or memory overhead.
+wave:
+  share: 0.0
+  end_on_hit: true          # terminate wave episode immediately on first hit to prevent face-tanking
+  in_room_flag: false       # false: match main-stage in_room=0.0 and keep Reaper (fam 13) labeled as Reaper, not Specknose
+  max_steps: 450            # stall timeout (30s without landing an arrow hit)
+  reward_scale: 1.0         # multiplier applied to WaveArenaEnv step rewards
+  waves: []                 # optional subset of wave numbers (1..14); empty = all 14 waves
+  weights: []               # optional sampling weights matching waves; empty = DEFAULT_WAVE_WEIGHTS
+
 # Slice A: World 3 (Skyworld) vertical procedural gym episodes (clouds + Skyworld enemy waves/tables, 0% real stages).
 world3:
   share: 0.0

@@ -96,6 +96,7 @@ class WaveArena:
         hit_frames: int = HIT_FLASH_FRAMES,
         clear_frames: int = CLEAR_FLASH_FRAMES,
         rom: str | None = None,
+        emulator: Emulator | None = None,
     ):
         self.waves = tuple(waves)
         self.loop_waves = bool(loop_waves)
@@ -104,7 +105,7 @@ class WaveArena:
         self.clear_frames = int(clear_frames)
         self.rom = rom
 
-        self.emulator: Emulator | None = None
+        self.emulator: Emulator | None = emulator
         self._snapshots: dict[tuple[str, int], bytes] = {}
 
         # Round / wave state

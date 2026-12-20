@@ -259,5 +259,88 @@ class WaveArenaTests(unittest.TestCase):
             env.close()
 
 
+class TestGymWaveIntegration(unittest.TestCase):
+    """Verify wave.share integration inside GymEnv (obs_v5 + clean_v2 + backwards compatibility)."""
+
+    def _base_config(self, **overrides):
+        import copy
+        from pathlib import Path
+        import yaml
+
+        cfg = yaml.safe_load((Path(__file__).resolve().parent.parent / "experiments" / "train_gym" / "config.yaml").read_text())
+        cfg = copy.deepcopy(cfg)
+        cfg["view"]["style"] = "map"
+        cfg["view"]["obs_version"] = 5
+        cfg["buttons"] = "clean_v2"
+        cfg["pool"] = "sample"
+        cfg["kinds"] = {"flat": 1}
+        for k, v in overrides.items():
+            cfg[k] = v
+        return cfg
+
+    def test_wave_share_disabled_has_zero_overhead(self):
+        from experiments.train_gym.env import GymEnv
+
+        cfg = self._base_config()
+        cfg["wave"]["share"] = 0.0
+        env = GymEnv(cfg)
+        try:
+            obs, _ = env.reset(seed=7)
+            self.assertFalse(env.wave_mode)
+            self.assertIsNone(env._wave_env)
+            self.assertTrue(env.observation_space.contains(obs))
+        finally:
+            env.close()
+
+    def test_wave_share_rejects_non_v5_config(self):
+        from experiments.train_gym.env import GymEnv
+
+        cfg = self._base_config()
+        cfg["view"]["obs_version"] = 4
+        cfg["wave"]["share"] = 0.2
+        with self.assertRaises(ValueError):
+            GymEnv(cfg)
+
+    def test_wave_share_steps_and_logs_summary(self):
+        from experiments.train_gym.env import GymEnv
+        from experiments.train_gym.train import ATTEMPT_COLUMNS
+
+        cfg = self._base_config()
+        cfg["wave"]["share"] = 1.0
+        cfg["wave"]["max_steps"] = 3
+        cfg["wave"]["in_room_flag"] = False
+        env = GymEnv(cfg)
+        try:
+            for wnum in (1, 8, 14):
+                obs, _ = env.reset(seed=10 + wnum, options={"wave_num": wnum})
+                self.assertTrue(env.wave_mode)
+                self.assertTrue(env.observation_space.contains(obs))
+                # in_room_flag=False keeps scalar index 9 (in_room) at -1.0 for main-stage transfer.
+                self.assertEqual(float(obs["numbers"][9]), -1.0)
+                summary = None
+                for _ in range(5):
+                    obs, reward, terminated, truncated, info = env.step(0)
+                    self.assertTrue(env.observation_space.contains(obs))
+                    self.assertIsInstance(reward, float)
+                    if terminated or truncated:
+                        summary = info.get("episode_summary")
+                        break
+                self.assertIsNotNone(summary, f"expected episode_summary for wave {wnum}")
+                self.assertEqual(summary["kind"], "wave-arena")
+                self.assertEqual(summary["seed"], wnum)
+                self.assertEqual(summary["battle"], 4)
+                for col in ATTEMPT_COLUMNS[1:]:
+                    self.assertIn(col, summary)
+            # Verify switching back from Fortress wave to a standard climb on the shared emulator.
+            obs, _ = env.reset(seed=99, options={"wave": False})
+            self.assertFalse(env.wave_mode)
+            self.assertTrue(env.observation_space.contains(obs))
+            obs, reward, _, _, _ = env.step(0)
+            self.assertTrue(env.observation_space.contains(obs))
+            self.assertIsInstance(reward, float)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()

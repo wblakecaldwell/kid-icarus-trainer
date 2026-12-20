@@ -73,7 +73,6 @@ def run_once(
         cmd.extend(["caffeinate", "-i"])
     cmd.extend([
         agy_bin,
-        "--print",
         "--model", model,
         "--print-timeout", timeout,
         "--output-format", "text",
@@ -82,7 +81,7 @@ def run_once(
         cmd.append("--dangerously-skip-permissions")
     else:
         cmd.extend(["--mode", mode])
-    cmd.append(prompt)
+    cmd.append(f"--print={prompt}")
 
     start = time.time()
     with log_path.open("w", encoding="utf-8") as lf:
@@ -140,7 +139,7 @@ def main() -> int:
         mode_flag = "--dangerously-skip-permissions" if args.yolo else f"--mode {args.mode}"
         caff = "caffeinate -i " if (not args.no_caffeinate and shutil.which("caffeinate")) else ""
         print("\n--- DRY RUN COMMAND ---")
-        print(f"{caff}{agy_bin} --print --model {args.model} --print-timeout {args.timeout} --output-format text {mode_flag} <PROMPT>")
+        print(f"{caff}{agy_bin} --model {args.model} --print-timeout {args.timeout} --output-format text {mode_flag} --print=<PROMPT>")
         print("\n--- DRY RUN PROMPT (iteration 1) ---")
         print(sample)
         return 0
