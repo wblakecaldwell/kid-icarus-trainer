@@ -28,6 +28,10 @@ from pathlib import Path
 REPO_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = REPO_DIR.parent
 DEFAULT_LOG_ROOT = REPO_DIR / "runs" / "overnight"
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+from experiments.pause_training import default_pause_file, wait_while_paused
 
 
 def build_prompt(iteration: int, total_runs: int, minutes: int, focus: str) -> str:
@@ -145,11 +149,15 @@ def main() -> int:
         return 0
 
     log_dir.mkdir(parents=True, exist_ok=True)
+    pause_file = default_pause_file()
     sweep_start = time.time()
     consecutive_failures = 0
 
     try:
         for i in range(1, args.runs + 1):
+            paused = wait_while_paused(pause_file, label="overnight")
+            if paused > 0.0:
+                sweep_start += paused
             elapsed_hours = (time.time() - sweep_start) / 3600.0
             if i > 1 and elapsed_hours >= args.max_hours:
                 print(f"\nReached --max-hours ({args.max_hours}h) after {i - 1} runs. Stopping cleanly.")

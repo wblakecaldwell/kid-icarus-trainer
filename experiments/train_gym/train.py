@@ -28,6 +28,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
+from experiments.pause_training import default_pause_file, wait_while_paused
 from experiments.runs import new_run
 from experiments.train_gym.pay import DOOR, FELL, TIME, order_problems, real_stage_problems
 from experiments.train_gym.pool import claim_pools, read_ledger, write_ledger
@@ -59,18 +60,43 @@ def save_model_atomic(model, target):
 
 class Progress(BaseCallback):
     def __init__(self, seconds, out, frames_per_step, kinds, save_every_seconds=SAVE_EVERY_SECONDS,
-                 lr_start=None, lr_end=0.0, critic_warmup_rollouts=0, stop_flag=None):
+                 lr_start=None, lr_end=0.0, critic_warmup_rollouts=0, stop_flag=None,
+                 pause_file=None, pause_poll_seconds=0.5):
         super().__init__()
         self.seconds, self.out, self.frames_per_step, self.kinds = seconds, out, frames_per_step, kinds
         self.save_every_seconds = save_every_seconds
         self.lr_start, self.lr_end = lr_start, lr_end
         self.critic_warmup_rollouts = int(critic_warmup_rollouts)
         self.stop_flag = stop_flag if stop_flag is not None else {"requested": False}
+        self.pause_file = Path(pause_file) if pause_file is not None else default_pause_file()
+        self.pause_poll_seconds = float(pause_poll_seconds)
+        self.total_paused_seconds = 0.0
+        self._step_calls = 0
         self.rollout_count = 0
         self._critic_only = False
         self.episodes = []
         self.file = None
         self.attempts_file = None
+
+    def _flush_logs(self):
+        if self.file is not None and not self.file.closed:
+            self.file.flush()
+        if self.attempts_file is not None and not self.attempts_file.closed:
+            self.attempts_file.flush()
+
+    def _maybe_pause(self):
+        paused = wait_while_paused(
+            self.pause_file,
+            stop_flag=self.stop_flag,
+            poll_seconds=self.pause_poll_seconds,
+            label="train",
+            on_pause=self._flush_logs,
+        )
+        if paused > 0.0:
+            self.began += paused
+            self.saved += paused
+            self.total_paused_seconds += paused
+        return paused
 
     def _set_critic_only(self, enabled):
         self._critic_only = enabled
@@ -102,6 +128,9 @@ class Progress(BaseCallback):
         self.attempts.writerow(ATTEMPT_COLUMNS)
 
     def _on_step(self):
+        self._step_calls += 1
+        if self._step_calls % 64 == 0:
+            self._maybe_pause()
         for info in self.locals["infos"]:
             if "episode_summary" in info:
                 self.episodes.append(info["episode_summary"])
@@ -110,7 +139,8 @@ class Progress(BaseCallback):
         return (not self.stop_flag["requested"]) and (time.time() - self.began < self.seconds)
 
     def _on_rollout_end(self):
-        elapsed = time.time() - self.began
+        self._maybe_pause()
+        elapsed = max(1e-6, time.time() - self.began)
         frames = self.num_timesteps * self.frames_per_step
         recent, self.episodes = self.episodes, []
         row = [round(elapsed / 60, 2), self.num_timesteps, round(frames / 216000, 2), round(frames / elapsed), len(recent)]
