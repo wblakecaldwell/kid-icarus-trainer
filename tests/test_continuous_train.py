@@ -5,10 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from experiments import overnight_loop as ol
+from experiments import continuous_train as ct
 
 
-class TestOvernightLoop(unittest.TestCase):
+class TestContinuousTrain(unittest.TestCase):
     def test_format_wave_digest(self):
         entries = [
             {
@@ -30,7 +30,7 @@ class TestOvernightLoop(unittest.TestCase):
                 },
             }
         ]
-        md = ol.format_wave_digest(entries)
+        md = ct.format_wave_digest(entries)
         self.assertIn("093-v5_soup_wave_maint/model", md)
         self.assertIn("40.36", md)
         self.assertIn("5/5 (2052/2053)", md)
@@ -54,7 +54,7 @@ class TestOvernightLoop(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            plan = ol.parse_wave_plan(p, expected_runs=3, default_minutes=45, fallback_focus="Default")
+            plan = ct.parse_wave_plan(p, expected_runs=3, default_minutes=45, fallback_focus="Default")
             self.assertTrue(plan["parsed_ok"])
             self.assertFalse(plan["stop_campaign"])
             self.assertEqual(len(plan["runs"]), 3)
@@ -65,14 +65,14 @@ class TestOvernightLoop(unittest.TestCase):
     def test_parse_wave_plan_fallbacks_and_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "missing.json"
-            plan = ol.parse_wave_plan(missing, expected_runs=2, default_minutes=30, fallback_focus="Keep pushing")
+            plan = ct.parse_wave_plan(missing, expected_runs=2, default_minutes=30, fallback_focus="Keep pushing")
             self.assertFalse(plan["parsed_ok"])
             self.assertEqual(len(plan["runs"]), 2)
             self.assertEqual(plan["runs"][0]["focus"], "Keep pushing")
 
             stop_p = Path(tmp) / "stop.json"
             stop_p.write_text(json.dumps({"stop_campaign": True, "stop_reason": "Goal met", "runs": []}), encoding="utf-8")
-            stop_plan = ol.parse_wave_plan(stop_p, expected_runs=3, default_minutes=30, fallback_focus="x")
+            stop_plan = ct.parse_wave_plan(stop_p, expected_runs=3, default_minutes=30, fallback_focus="x")
             self.assertTrue(stop_plan["parsed_ok"])
             self.assertTrue(stop_plan["stop_campaign"])
             self.assertEqual(stop_plan["runs"], [])
@@ -88,29 +88,36 @@ class TestOvernightLoop(unittest.TestCase):
             subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
 
             # Clean tree -> nothing to commit
-            ok, msg = ol.auto_commit_wave(1, 2, "clean", repo_dir=repo, run_tests=False)
+            ok, msg = ct.auto_commit_wave(1, 2, "clean", repo_dir=repo, run_tests=False)
             self.assertFalse(ok)
             self.assertIn("nothing to commit", msg)
 
             # Untracked blocked file -> refuse
             (repo / "stray.zip").write_bytes(b"PK\x03\x04")
-            ok, msg = ol.auto_commit_wave(1, 2, "bad file", repo_dir=repo, run_tests=False)
+            ok, msg = ct.auto_commit_wave(1, 2, "bad file", repo_dir=repo, run_tests=False)
             self.assertFalse(ok)
             self.assertIn("blocked file type", msg)
             (repo / "stray.zip").unlink()
 
             # Valid change -> commit succeeds
             (repo / "STATUS.md").write_text("v2\n", encoding="utf-8")
-            ok, msg = ol.auto_commit_wave(1, 3, "Wave 1 improved S1 clears", repo_dir=repo, run_tests=False)
+            ok, msg = ct.auto_commit_wave(1, 3, "Wave 1 improved S1 clears", repo_dir=repo, run_tests=False)
             self.assertTrue(ok, msg)
             self.assertIn("committed", msg)
             log = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], cwd=str(repo), text=True).strip()
             self.assertIn("Overnight wave 1/3: Wave 1 improved S1 clears", log)
 
+            # Continuous mode commit message
+            (repo / "STATUS.md").write_text("v3\n", encoding="utf-8")
+            ok, msg = ct.auto_commit_wave(2, 0, "Round 2 improved W3", repo_dir=repo, run_tests=False)
+            self.assertTrue(ok, msg)
+            log = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], cwd=str(repo), text=True).strip()
+            self.assertIn("Continuous round 2: Round 2 improved W3", log)
+
     def test_dry_run_multi_wave(self):
         res = subprocess.run(
-            [sys.executable, str(ol.REPO_DIR / "experiments" / "overnight_loop.py"), "--waves", "3", "--runs", "4", "--minutes", "45", "--dry-run"],
-            cwd=str(ol.PROJECT_ROOT),
+            [sys.executable, str(ct.REPO_DIR / "experiments" / "continuous_train.py"), "--waves", "3", "--runs", "4", "--minutes", "45", "--dry-run"],
+            cwd=str(ct.PROJECT_ROOT),
             capture_output=True,
             text=True,
             check=False,
@@ -119,6 +126,21 @@ class TestOvernightLoop(unittest.TestCase):
         self.assertIn("DRY RUN WORKER COMMAND", res.stdout)
         self.assertIn("DRY RUN DIRECTOR COMMAND", res.stdout)
         self.assertIn("wave_02_plan.json", res.stdout)
+
+    def test_dry_run_continuous_default(self):
+        res = subprocess.run(
+            [sys.executable, str(ct.REPO_DIR / "experiments" / "continuous_train.py"), "--dry-run"],
+            cwd=str(ct.PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("waves=continuous, runs/wave=1", res.stdout)
+        self.assertIn("max_hours=unlimited", res.stdout)
+        self.assertIn("DRY RUN WORKER COMMAND", res.stdout)
+        self.assertIn("DRY RUN DIRECTOR COMMAND", res.stdout)
+        self.assertIn("Round 1 (continuous)", res.stdout)
 
 
 if __name__ == "__main__":

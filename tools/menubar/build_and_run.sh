@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PROJECT_ROOT="$(cd "$REPO_DIR/.." && pwd)"
 APP_DIR="$REPO_DIR/runs/KidIcarusTrainer.app"
 PAUSE_FILE="$REPO_DIR/runs/.pause"
 
@@ -38,6 +39,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <true/>
   <key>KidIcarusPauseFile</key>
   <string>${PAUSE_FILE}</string>
+  <key>KidIcarusProjectRoot</key>
+  <string>${PROJECT_ROOT}</string>
 </dict>
 </plist>
 EOF

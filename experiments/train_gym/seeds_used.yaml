@@ -165,6 +165,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: test-1
   made: '2026-10-14'
   for: testing
@@ -337,6 +345,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: test-caves-1
   made: '2026-10-16'
   for: testing
@@ -432,6 +448,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: test-low-caves-1
   made: '2026-10-16'
   for: testing
@@ -526,6 +550,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: test-chutes-1
   made: '2026-10-17'
   for: testing
@@ -619,6 +651,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: test-up-throughs-1
   made: '2026-10-17'
   for: testing
@@ -691,6 +731,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-2
   made: '2026-12-08'
   for: training
@@ -750,6 +798,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-3
   made: '2026-12-09'
   for: training
@@ -806,6 +862,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-4
   made: '2026-12-09'
   for: training
@@ -860,6 +924,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-5
   made: '2026-12-09'
   for: training
@@ -913,6 +985,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-6
   made: '2026-12-09'
   for: training
@@ -965,6 +1045,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-7
   made: '2026-12-09'
   for: training
@@ -1015,6 +1103,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-8
   made: '2026-12-09'
   for: training
@@ -1061,6 +1157,14 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish
 - name: composite-9
   made: '2026-12-14'
   for: training
@@ -1097,3 +1201,11 @@ pools:
   - 091-v5_soup_wave_reaper
   - 092-v5_soup_wave_maint
   - 093-v5_soup_wave_maint
+  - 094-v5_chasm_selective_combat
+  - 095-v5_chasm_selective_combat
+  - 096-v5_soup_chasm_polish
+  - 097-v5_soup_chasm_polish
+  - 098-v5_soup_nohit_polish
+  - 099-v5_soup_nohit_polish
+  - 100-v5_soup_inroom_polish
+  - 101-v5_soup_inroom_polish

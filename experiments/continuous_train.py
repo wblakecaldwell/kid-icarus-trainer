@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
-"""Run multi-wave, multi-experiment Pure-Gym sweeps using fresh `agy` sessions.
+"""Run continuous, autonomous Pure-Gym training with Gemini Neon High Director reviews.
 
 Architecture:
-  - Inner loop (Tactical Workers, default `gemini-4-neon-medium`):
+  - Inner loop (Tactical Worker, default `gemini-4-neon-medium`):
       Runs `--runs` sequential Pure-Gym experiments in fresh `agy` sessions
       (~18K start context each) so prompt caches stay cheap and clean.
   - Outer loop (Strategist / Director, default `gemini-4-neon-high`):
-      After each wave of `--runs` experiments, runs a fresh Strategist session
-      with a structured digest of the wave's ledger results + `STATUS.md`.
-      The Strategist diagnoses cross-run patterns, updates `STATUS.md`, and
-      writes `wave_<W+1>_plan.json` containing the next wave's concrete per-run
-      prompts and time budgets (or sets `stop_campaign: true`).
+      After each round of `--runs` experiments (default: 1, i.e., after EVERY run),
+      runs a fresh Director session with a structured digest of the ledger results +
+      `STATUS.md`. The Director diagnoses patterns, updates `STATUS.md`, and writes
+      `wave_<W+1>_plan.json` with custom prompts and time budgets for the next round
+      (or sets `stop_campaign: true`).
   - Wave Auto-Commit:
-      When `--commit` is active (default ON for `--waves > 1`), verifies the
-      full unit test suite passes and commits the wave's progression cleanly
-      to `main` (and optionally pushes with `--push`).
+      When `--commit` is active (default ON for continuous / multi-wave runs), verifies
+      the full unit test suite passes and commits the progression cleanly to `main`
+      (and optionally pushes with `--push`).
 
 Usage (from the project root, the folder containing repo/):
-  # Preview a 3-wave x 4-run autonomous campaign:
-  repo/venv/bin/python repo/experiments/overnight_loop.py --waves 3 --runs 4 --minutes 45 --dry-run
+  # Preview continuous training (Gemini Neon High Director after every single 30m run):
+  repo/venv/bin/python repo/experiments/continuous_train.py --dry-run
 
-  # Run a single 4-experiment sweep (original behavior):
-  repo/venv/bin/python repo/experiments/overnight_loop.py --runs 4 --minutes 30
+  # Run continuous training (default: --continuous --runs 1 --minutes 30):
+  repo/venv/bin/python repo/experiments/continuous_train.py
 
-  # Run a multi-wave autonomous campaign with Strategist planning + wave commits:
-  repo/venv/bin/python repo/experiments/overnight_loop.py --waves 3 --runs 4 --minutes 45 --max-hours 16
+  # Run a bounded 3-wave x 4-run autonomous campaign:
+  repo/venv/bin/python repo/experiments/continuous_train.py --waves 3 --runs 4 --minutes 45 --max-hours 16
 """
 
 from __future__ import annotations
@@ -119,10 +119,15 @@ def build_prompt(
     total_waves: int = 1,
     wave_strategy: str = "",
 ) -> str:
-    wave_tag = f" (wave {wave}/{total_waves})" if total_waves > 1 else ""
-    strategy_block = f"\nWave {wave} strategic thesis (from Director review): {wave_strategy.strip()}\n" if wave_strategy.strip() else ""
+    if total_waves <= 0:
+        wave_tag = f" (round {wave}, continuous)"
+    elif total_waves > 1:
+        wave_tag = f" (wave {wave}/{total_waves})"
+    else:
+        wave_tag = ""
+    strategy_block = f"\nRound {wave} strategic thesis (from Director review): {wave_strategy.strip()}\n" if wave_strategy.strip() else ""
     focus_block = f"\nAssigned focus for this run: {focus.strip()}\n" if focus.strip() else ""
-    return f"""You are running iteration {iteration}/{total_runs}{wave_tag} of an automated Pure-Gym overnight ratchet from the project root (the folder containing `repo/`).
+    return f"""You are running iteration {iteration}/{total_runs}{wave_tag} of an automated Pure-Gym continuous ratchet from the project root (the folder containing `repo/`).
 
 First read:
 - `repo/AGENTS.md`
@@ -150,17 +155,19 @@ def build_director_prompt(
     is_final: bool,
 ) -> str:
     focus_line = f"\nOverall campaign goal from user: {overall_focus.strip()}\n" if overall_focus.strip() else ""
+    wave_label = f"Round {wave} (continuous)" if total_waves <= 0 else f"Wave {wave}/{total_waves}"
+    next_label = f"Round {wave + 1}" if total_waves <= 0 else f"Wave {wave + 1}/{total_waves}"
     next_wave_instr = (
-        f"This was the FINAL wave ({wave}/{total_waves}). Synthesize the full campaign results and set `\"stop_campaign\": true` and `\"runs\": []`."
+        f"This was the FINAL wave ({wave_label}). Synthesize the full campaign results and set `\"stop_campaign\": true` and `\"runs\": []`."
         if is_final
         else (
-            f"Design Wave {wave + 1}/{total_waves} ({runs_per_wave} sequential experiments, default ~{default_minutes}m each). "
-            f"Think like a research director, not a blind grid-searcher: if the previous wave plateaued on hyperparameter tweaks, "
+            f"Design {next_label} ({runs_per_wave} sequential experiment{'s' if runs_per_wave != 1 else ''}, default ~{default_minutes}m each). "
+            f"Think like a research director, not a blind grid-searcher: if the previous round plateaued on hyperparameter tweaks, "
             f"pivot to a structural lever (weight souping, curriculum/gym mix, reward decomposition, observation/architecture change, or targeted failure-bin fix) "
             f"while staying 100% Pure-Gym (`real_stage.share == 0.0`, no glitches, full backwards compatibility)."
         )
     )
-    return f"""You are the Research Director reviewing Wave {wave}/{total_waves} of an autonomous Pure-Gym training campaign from the project root (the folder containing `repo/`).
+    return f"""You are the Research Director reviewing {wave_label} of an autonomous Pure-Gym training campaign from the project root (the folder containing `repo/`).
 
 First read:
 - `repo/AGENTS.md`
@@ -304,7 +311,10 @@ def auto_commit_wave(
     short_summary = " ".join(summary.split())
     if len(short_summary) > 72:
         short_summary = short_summary[:69].rstrip() + "..."
-    title = f"Overnight wave {wave}/{total_waves}: {short_summary or 'log wave progression'}"
+    if total_waves <= 0:
+        title = f"Continuous round {wave}: {short_summary or 'log round progression'}"
+    else:
+        title = f"Overnight wave {wave}/{total_waves}: {short_summary or 'log wave progression'}"
     commit_res = subprocess.run(
         ["git", "commit", "-m", title],
         cwd=str(repo_dir),
@@ -347,8 +357,9 @@ def append_campaign_summary(
     commit_note: str,
 ) -> None:
     """Append a human-readable wave report to `campaign_summary.md`."""
-    header = "" if summary_path.exists() else f"# Overnight Campaign Summary\n\nStarted: {dt.datetime.now().isoformat(timespec='seconds')}\n"
-    parts = [header, f"\n## Wave {wave}/{total_waves} ({dt.datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n", digest, "\n"]
+    wave_heading = f"Round {wave}" if total_waves <= 0 else f"Wave {wave}/{total_waves}"
+    header = "" if summary_path.exists() else f"# Continuous Training Campaign Summary\n\nStarted: {dt.datetime.now().isoformat(timespec='seconds')}\n"
+    parts = [header, f"\n## {wave_heading} ({dt.datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n", digest, "\n"]
     if plan is not None:
         parts.append(f"\n### Director Review\n- **Summary:** {plan['wave_summary']}\n- **Next Strategy:** {plan['strategy']}\n")
         if plan.get("stop_campaign"):
@@ -424,22 +435,23 @@ def run_once(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run multi-wave Kid Icarus Pure-Gym experiments with Director reviews and wave commits."
+        description="Run continuous Kid Icarus Pure-Gym training with Gemini Neon High Director reviews and wave commits."
     )
-    parser.add_argument("--waves", type=int, default=1, help="Number of outer-loop waves (default: 1)")
-    parser.add_argument("--runs", type=int, default=4, help="Experiments per wave (default: 4)")
+    parser.add_argument("--continuous", action="store_true", help="Run continuously until stopped (sets --waves 0 and --max-hours 0)")
+    parser.add_argument("--waves", type=int, default=0, help="Number of outer-loop waves (0 = continuous until stopped; default: 0)")
+    parser.add_argument("--runs", type=int, default=1, help="Experiments per wave before Director review (default: 1)")
     parser.add_argument("--minutes", type=int, default=30, help="Target training minutes per run (default: 30)")
     parser.add_argument("--model", default="gemini-4-neon-medium", help="Worker agy model ID (default: gemini-4-neon-medium)")
     parser.add_argument("--director-model", default="gemini-4-neon-high", help="End-of-wave Strategist model ID (default: gemini-4-neon-high)")
     parser.add_argument("--timeout", default="90m", help="Per-worker --print-timeout (default: 90m)")
     parser.add_argument("--director-timeout", default="20m", help="Per-Director-review --print-timeout (default: 20m)")
-    parser.add_argument("--max-hours", type=float, default=8.0, help="Stop starting new runs after this many active hours (default: 8.0)")
+    parser.add_argument("--max-hours", type=float, default=0.0, help="Stop starting new runs after this many active hours (0 = unlimited; default: 0)")
     parser.add_argument("--max-failures", type=int, default=2, help="Abort after N consecutive failures (default: 2)")
     parser.add_argument("--mode", default="auto", choices=["auto", "accept-edits", "plan"], help="agy execution mode (default: auto)")
     parser.add_argument("--yolo", action="store_true", help="Pass --dangerously-skip-permissions instead of --mode")
     parser.add_argument("--focus", default="", help="Optional overall goal/focus note for the sweep/campaign")
-    parser.add_argument("--review-last", action="store_true", help="Also run a Director review after the final wave (auto-enabled when --waves > 1)")
-    parser.add_argument("--commit", dest="commit", action="store_true", default=None, help="Auto-commit test-passing progression after each wave (default ON when --waves > 1)")
+    parser.add_argument("--review-last", action="store_true", help="Also run a Director review after the final wave (auto-enabled when continuous or --waves > 1)")
+    parser.add_argument("--commit", dest="commit", action="store_true", default=None, help="Auto-commit test-passing progression after each wave (default ON when continuous or --waves > 1)")
     parser.add_argument("--no-commit", dest="commit", action="store_false", help="Disable auto-commit after each wave")
     parser.add_argument("--push", action="store_true", help="Push to origin/main after each wave commit (requires commit enabled)")
     parser.add_argument("--no-caffeinate", action="store_true", help="Do not wrap each run with macOS caffeinate -i")
@@ -447,16 +459,24 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Print the planned commands and prompts without running")
     args = parser.parse_args()
 
-    do_commit = (args.waves > 1) if args.commit is None else bool(args.commit)
-    do_review_last = bool(args.review_last or args.waves > 1)
+    if args.continuous:
+        args.waves = 0
+        args.max_hours = 0.0
+
+    is_continuous = args.waves <= 0
+    has_time_limit = args.max_hours > 0.0
+    do_commit = (is_continuous or args.waves > 1) if args.commit is None else bool(args.commit)
+    do_review_last = bool(args.review_last or is_continuous or args.waves > 1)
     agy_bin = find_agy(args.agy)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     log_dir = DEFAULT_LOG_ROOT / stamp
 
+    waves_desc = "continuous" if is_continuous else str(args.waves)
+    hours_desc = f"{args.max_hours}h" if has_time_limit else "unlimited"
     print(
-        f"Overnight Fresh-Session Ratchet: waves={args.waves}, runs/wave={args.runs}, "
+        f"Continuous Fresh-Session Ratchet: waves={waves_desc}, runs/wave={args.runs}, "
         f"minutes={args.minutes}, worker={args.model}, director={args.director_model}, "
-        f"max_hours={args.max_hours}, commit={do_commit}, push={args.push}"
+        f"max_hours={hours_desc}, commit={do_commit}, push={args.push}"
     )
     print(f"Project root: {PROJECT_ROOT}")
     print(f"Logs dir:     {log_dir}")
@@ -471,18 +491,18 @@ def main() -> int:
             overall_focus=args.focus,
             digest=format_wave_digest(load_recent_ledger(min(args.runs, 4))),
             plan_path=log_dir / "wave_02_plan.json",
-            is_final=(args.waves == 1),
+            is_final=(not is_continuous and args.waves == 1),
         )
         mode_flag = "--dangerously-skip-permissions" if args.yolo else f"--mode {args.mode}"
         caff = "caffeinate -i " if (not args.no_caffeinate and shutil.which("caffeinate")) else ""
         print("\n--- DRY RUN WORKER COMMAND ---")
         print(f"{caff}{agy_bin} --model {args.model} --print-timeout {args.timeout} --output-format text {mode_flag} --print=<WORKER_PROMPT>")
-        if args.waves > 1 or do_review_last:
+        if is_continuous or args.waves > 1 or do_review_last:
             print("\n--- DRY RUN DIRECTOR COMMAND ---")
             print(f"{caff}{agy_bin} --model {args.director_model} --print-timeout {args.director_timeout} --output-format text {mode_flag} --print=<DIRECTOR_PROMPT>")
         print("\n--- DRY RUN WORKER PROMPT (wave 1, iter 1) ---")
         print(sample_worker)
-        if args.waves > 1 or do_review_last:
+        if is_continuous or args.waves > 1 or do_review_last:
             print("\n--- DRY RUN DIRECTOR PROMPT (after wave 1) ---")
             print(sample_director)
         return 0
@@ -497,13 +517,15 @@ def main() -> int:
     current_wave_runs = [{"minutes": args.minutes, "focus": args.focus} for _ in range(args.runs)]
 
     try:
-        for w in range(1, args.waves + 1):
-            paused = wait_while_paused(pause_file, label="overnight")
+        w = 0
+        while is_continuous or w < args.waves:
+            w += 1
+            paused = wait_while_paused(pause_file, label="continuous")
             if paused > 0.0:
                 sweep_start += paused
 
             elapsed_hours = (time.time() - sweep_start) / 3600.0
-            if w > 1 and elapsed_hours >= args.max_hours:
+            if has_time_limit and w > 1 and elapsed_hours >= args.max_hours:
                 print(f"\nReached --max-hours ({args.max_hours}h) before Wave {w}. Stopping cleanly.")
                 break
 
@@ -512,11 +534,11 @@ def main() -> int:
             hit_time_limit = False
 
             for i in range(1, len(current_wave_runs) + 1):
-                paused = wait_while_paused(pause_file, label="overnight")
+                paused = wait_while_paused(pause_file, label="continuous")
                 if paused > 0.0:
                     sweep_start += paused
                 elapsed_hours = (time.time() - sweep_start) / 3600.0
-                if (w > 1 or i > 1) and elapsed_hours >= args.max_hours:
+                if has_time_limit and (w > 1 or i > 1) and elapsed_hours >= args.max_hours:
                     print(f"\nReached --max-hours ({args.max_hours}h) during Wave {w} after {i - 1} runs. Stopping cleanly.")
                     hit_time_limit = True
                     break
@@ -525,7 +547,12 @@ def main() -> int:
                 run_minutes = int(run_spec["minutes"])
                 run_focus = str(run_spec["focus"])
 
-                wave_prefix = f"Wave {w}/{args.waves} — " if args.waves > 1 else ""
+                if is_continuous:
+                    wave_prefix = f"Round {w} — "
+                elif args.waves > 1:
+                    wave_prefix = f"Wave {w}/{args.waves} — "
+                else:
+                    wave_prefix = ""
                 print(
                     f"\n{'=' * 72}\n{wave_prefix}Iteration {i}/{len(current_wave_runs)} ({run_minutes}m) "
                     f"— {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} (active {elapsed_hours:.2f}h)\n{'=' * 72}"
@@ -539,7 +566,7 @@ def main() -> int:
                     total_waves=args.waves,
                     wave_strategy=wave_strategy,
                 )
-                log_name = f"wave_{w:02d}_iter_{i:02d}.log" if args.waves > 1 else f"iter_{i:02d}.log"
+                log_name = f"wave_{w:02d}_iter_{i:02d}.log" if (is_continuous or args.waves > 1) else f"iter_{i:02d}.log"
                 log_path = log_dir / log_name
                 rc = run_once(
                     agy_bin=agy_bin,
@@ -571,19 +598,20 @@ def main() -> int:
             wave_entries = all_after[-new_count:] if new_count > 0 else all_after[-max(1, wave_completed_runs):]
             digest = format_wave_digest(wave_entries)
 
-            is_final_wave = (w == args.waves) or hit_time_limit
+            is_final_wave = ((not is_continuous) and w == args.waves) or hit_time_limit
             should_review = (not is_final_wave) or do_review_last
             next_plan: dict[str, Any] | None = None
 
             if should_review and wave_completed_runs > 0:
-                paused = wait_while_paused(pause_file, label="overnight")
+                paused = wait_while_paused(pause_file, label="continuous")
                 if paused > 0.0:
                     sweep_start += paused
 
                 plan_path = log_dir / f"wave_{w + 1:02d}_plan.json"
                 director_log = log_dir / f"wave_{w:02d}_director.log"
+                director_wave_desc = f"Round {w}" if is_continuous else f"Wave {w}/{args.waves}"
                 print(
-                    f"\n{'=' * 72}\nWave {w}/{args.waves} Director Review ({args.director_model}) "
+                    f"\n{'=' * 72}\n{director_wave_desc} Director Review ({args.director_model}) "
                     f"— {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 72}"
                 )
                 d_prompt = build_director_prompt(
@@ -623,16 +651,16 @@ def main() -> int:
                 commit_summary = next_plan["wave_summary"] if next_plan else f"completed {wave_completed_runs} runs"
                 ok, msg = auto_commit_wave(w, args.waves, commit_summary, push=args.push)
                 commit_note = msg
-                print(f"[overnight] wave {w} git: {msg} (committed={ok})")
+                print(f"[continuous] round {w} git: {msg} (committed={ok})")
 
-            if args.waves > 1 or do_review_last:
+            if is_continuous or args.waves > 1 or do_review_last:
                 append_campaign_summary(summary_path, w, args.waves, digest, next_plan, commit_note)
 
             if hit_time_limit:
                 break
             if next_plan is not None:
                 if next_plan.get("stop_campaign"):
-                    print(f"\nDirector ended campaign after Wave {w}: {next_plan.get('stop_reason') or 'complete'}")
+                    print(f"\nDirector ended campaign after Round {w}: {next_plan.get('stop_reason') or 'complete'}")
                     break
                 wave_strategy = next_plan["strategy"]
                 current_wave_runs = next_plan["runs"]

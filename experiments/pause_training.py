@@ -12,7 +12,7 @@ How it works:
     tells `experiments/train_gym/train.py` to pause cleanly within ~1s, freeing
     CPU/GPU while shifting its elapsed-time and LR-decay clocks forward so no
     training minutes are lost.
-  - `experiments/overnight_loop.py` also waits between iterations while paused
+  - `experiments/continuous_train.py` also waits between rounds while paused
     and shifts its `--max-hours` clock accordingly.
   - Removing the sentinel resumes training automatically.
 """
@@ -84,7 +84,7 @@ def wait_while_paused(
 
 
 def _active_training_processes() -> list[str]:
-    """Return matching local training / overnight_loop processes (best-effort)."""
+    """Return matching local training / continuous_train processes (best-effort)."""
     try:
         out = subprocess.check_output(["ps", "-eo", "pid,pcpu,etime,command"], text=True)
     except Exception:
@@ -98,7 +98,11 @@ def _active_training_processes() -> list[str]:
         pid, _pcpu, _etime, cmd = parts
         if pid == me or "pause_training.py" in cmd:
             continue
-        if "experiments.train_gym.train" in cmd or "experiments/overnight_loop.py" in cmd:
+        if (
+            "experiments.train_gym.train" in cmd
+            or "experiments/continuous_train.py" in cmd
+            or "experiments/overnight_loop.py" in cmd
+        ):
             matches.append(line.strip())
     return matches
 
